@@ -28,19 +28,19 @@ Salesforce and other tools can generate or lint OpenAPI documents. This tool doe
 
 ## Features
 
-| Feature | What it does |
-|---|---|
-| **Modular specs** | Reads OpenAPI YAML that uses `$ref` to share headers and response definitions across files and folders. |
-| **Route pre-check** | Confirms the path, HTTP method and expected response code are documented in the spec. If not, it stops with an error and makes no HTTP call. |
-| **Dynamic test data** | Fetches real record IDs from the target org with SOQL, so tests never rely on hard-coded IDs. |
-| **Path variable binding** | Replaces placeholders such as `{accountId}` in a path with the IDs fetched from Salesforce. |
-| **Live endpoint calls** | Calls the Apex REST endpoint under `/services/apexrest` and records the status code and response time. |
-| **Schema validation** | Checks the response body against the schema for the returned status code. |
-| **Precise error reports** | Lists every violation with the field path, a message, the failed rule and the expected type. |
-| **CI-friendly exit codes** | Returns a non-zero exit code when a contract check fails, so the pipeline step fails. |
-| **JSON and readable output** | Prints a readable summary for people and a JSON report for machines. |
-| **Secure, non-interactive login** | Authenticates with the OAuth JWT Bearer flow, so no password or long-lived token is stored. |
-| **Apex log profiling (diagnostic)** | When an endpoint is slow, a workflow turns Salesforce debug logs into a call tree and performance profile. |
+| Feature                             | What it does                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Modular specs**                   | Reads OpenAPI YAML that uses `$ref` to share headers and response definitions across files and folders.                                      |
+| **Route pre-check**                 | Confirms the path, HTTP method and expected response code are documented in the spec. If not, it stops with an error and makes no HTTP call. |
+| **Dynamic test data**               | Fetches real record IDs from the target org with SOQL, so tests never rely on hard-coded IDs.                                                |
+| **Path variable binding**           | Replaces placeholders such as `{accountId}` in a path with the IDs fetched from Salesforce.                                                  |
+| **Live endpoint calls**             | Calls the Apex REST endpoint under `/services/apexrest` and records the status code and response time.                                       |
+| **Schema validation**               | Checks the response body against the schema for the returned status code.                                                                    |
+| **Precise error reports**           | Lists every violation with the field path, a message, the failed rule and the expected type.                                                 |
+| **CI-friendly exit codes**          | Returns a non-zero exit code when a contract check fails, so the pipeline step fails.                                                        |
+| **JSON and readable output**        | Prints a readable summary for people and a JSON report for machines.                                                                         |
+| **Secure, non-interactive login**   | Authenticates with the OAuth JWT Bearer flow, so no password or long-lived token is stored.                                                  |
+| **Apex log profiling (diagnostic)** | When an endpoint is slow, a workflow turns Salesforce debug logs into a call tree and performance profile.                                   |
 
 ---
 
@@ -95,11 +95,11 @@ flowchart TD
 
 ### Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | Every check passed. |
-| `1` | One or more contract checks failed. |
-| `2` | The tool could not run: bad configuration, login failure, no test data or a network error. |
+| Code | Meaning                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------ |
+| `0`  | Every check passed.                                                                        |
+| `1`  | One or more contract checks failed.                                                        |
+| `2`  | The tool could not run: bad configuration, login failure, no test data or a network error. |
 
 ---
 
@@ -125,15 +125,15 @@ package.json
 tsconfig.json
 ```
 
-| Module | Responsibility |
-|---|---|
-| `cli.ts` | Parses commands and flags, sets the exit code. |
-| `commands/validate.ts` | Runs the full flow for one or more test definitions. |
-| `auth/jwt.ts` | Signs the JWT and gets a fresh access token on each run. |
-| `salesforce/client.ts` | Runs SOQL, fills in path variables and sends HTTP requests. |
-| `spec/loader.ts` | Resolves `$ref` links across folders and returns one unrolled specification. |
-| `validator/schema.ts` | Checks the route in the spec, then validates responses. |
-| `report/` | Builds the readable and JSON reports. |
+| Module                 | Responsibility                                                               |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `cli.ts`               | Parses commands and flags, sets the exit code.                               |
+| `commands/validate.ts` | Runs the full flow for one or more test definitions.                         |
+| `auth/jwt.ts`          | Signs the JWT and gets a fresh access token on each run.                     |
+| `salesforce/client.ts` | Runs SOQL, fills in path variables and sends HTTP requests.                  |
+| `spec/loader.ts`       | Resolves `$ref` links across folders and returns one unrolled specification. |
+| `validator/schema.ts`  | Checks the route in the spec, then validates responses.                      |
+| `report/`              | Builds the readable and JSON reports.                                        |
 
 ### Repository layout for your specs and tests
 
@@ -262,15 +262,15 @@ npm install -g apex-log-parser
 
 ### Main libraries
 
-| Package | Purpose |
-|---|---|
-| `ajv` and `ajv-formats` | Validates responses against JSON Schema |
-| `@apidevtools/swagger-parser` | Loads the OpenAPI file, resolves `$ref` links and checks the spec itself |
-| `yaml` | Parses YAML safely |
-| `jose` | Signs the JWT for the login |
-| Node's built-in `fetch` | Calls the Salesforce REST API |
-| `commander` (or Node's `parseArgs`) | Command and flag parsing |
-| `vitest` | Tests |
+| Package                             | Purpose                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| `ajv` and `ajv-formats`             | Validates responses against JSON Schema                                  |
+| `@apidevtools/swagger-parser`       | Loads the OpenAPI file, resolves `$ref` links and checks the spec itself |
+| `yaml`                              | Parses YAML safely                                                       |
+| `jose`                              | Signs the JWT for the login                                              |
+| Node's built-in `fetch`             | Calls the Salesforce REST API                                            |
+| `commander` (or Node's `parseArgs`) | Command and flag parsing                                                 |
+| `vitest`                            | Tests                                                                    |
 
 ---
 

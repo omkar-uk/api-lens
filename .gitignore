@@ -1,4 +1,10 @@
 node_modules/
 dist/
-*.key
+coverage/
+
 .env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
