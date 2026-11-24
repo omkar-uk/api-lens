@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { loadYaml } from '../config/yaml-loader.js';
 import { loadOpenAPISpec } from '../spec/loader.js';
 import { validateRoute } from '../validator/schema.js';
+import { getAuthCredentials, loadAuthOptionsFromEnv } from '../auth/jwt.js';
 
 interface validateOptions {
   verbose?: boolean;
@@ -46,8 +47,11 @@ export async function validateCommand(contractFile: string, options: validateOpt
     return;
   }
 
-  // (Remaining pipeline stages will be implemented in subsequent steps)
   // 4. Authenticate with JWT...
+  const authOptions = loadAuthOptionsFromEnv();
+  const { accessToken, instanceUrl } = await getAuthCredentials(authOptions);
+  
   // 5. Fetch test data via SOQL...
+  
   // etc.
 }
