@@ -1,0 +1,251 @@
+openapi: 3.0.3
+info:
+  title: Salesforce Contacts Apex REST API
+  version: 1.0.0
+  description: Contract for the custom Apex REST contacts endpoint.
+
+servers:
+  # The Salesforce org instance URL is supplied at runtime by OAuth authentication.
+  # Keep this path relative to the instance URL in the contract definition.
+  - url: https://{salesforceInstance}
+    variables:
+      salesforceInstance:
+        default: your-domain.my.salesforce.com
+        description: Salesforce My Domain host.
+
+paths:
+  /services/apexrest/contacts:
+    post:
+      operationId: submitContact
+      summary: Submit contact details
+      description: Sends contact details to the custom Apex REST contacts resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactRequest'
+            example:
+              id: '003XXXXXXXXXXXX'
+              firstName: 'Arvind'
+              lastName: 'Sharma'
+              email: 'arvind.sharma@test.com'
+              phone: '9999999999'
+      responses:
+        '200':
+          description: Request processed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    description: Indicates if the contact was created successfully
+                  message:
+                    type: string
+                    description: Human-readable status message
+                  id:
+                    type: string
+                    description: Salesforce Contact record ID
+                    pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+                  data:
+                    type: null
+                    description: Reserved for future use; currently null
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized.
+        '500':
+          description: Internal server error.
+
+    put:
+      operationId: updateContact
+      summary: Update contact details
+      description: Updates contact details on the custom Apex REST contacts resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactRequest'
+            example:
+              id: '003XXXXXXXXXXXX'
+              firstName: 'Arvind'
+              lastName: 'Sharma'
+              email: 'arvind.sharma@test.com'
+              phone: '9999999999'
+      responses:
+        '200':
+          description: Contact updated successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - message
+                  - id
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    description: Indicates if the contact was updated successfully
+                  message:
+                    type: string
+                    description: Human-readable status message
+                  id:
+                    type: string
+                    description: Salesforce Contact record ID
+                    pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+                  data:
+                    type: 'null'
+                    description: Reserved for future use; currently null
+              example:
+                success: true
+                message: Contact updated successfully
+                id: '003XXXXXXXXXXXX'
+                data: null
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized.
+        '500':
+          description: Internal server error.
+
+  /services/apexrest/contacts/{contactId}:
+    get:
+      operationId: getContact
+      summary: Retrieve contact details
+      description: Retrieves a Contact record by ID from the custom Apex REST contacts resource.
+      parameters:
+        - name: contactId
+          in: path
+          required: true
+          description: Salesforce Contact record ID.
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+      responses:
+        '200':
+          description: Contact retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactGetResponse'
+              example:
+                success: true
+                message: Contact retrieved successfully
+                id: '003XXXXXXXXXXXX'
+                data:
+                  Id: '003XXXXXXXXXXXX'
+                  FirstName: Arvind
+                  LastName: Sharma
+                  Email: arvind.sharma@test.com
+                  Phone: '9999999999'
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized.
+        '404':
+          description: Contact not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+
+components:
+  schemas:
+    ContactRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - firstName
+        - lastName
+        - email
+        - phone
+      properties:
+        id:
+          type: string
+          description: Salesforce Contact record ID.
+          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+          example: '003XXXXXXXXXXXX'
+        firstName:
+          type: string
+          minLength: 1
+          example: Arvind
+        lastName:
+          type: string
+          minLength: 1
+          example: Sharma
+        email:
+          type: string
+          format: email
+          example: arvind.sharma@test.com
+        phone:
+          type: string
+          example: '9999999999'
+
+    ContactGetResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - success
+        - message
+        - id
+        - data
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        id:
+          type: string
+          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+        data:
+          $ref: '#/components/schemas/ContactRecord'
+
+    ContactRecord:
+      type: object
+      required:
+        - Id
+        - FirstName
+        - LastName
+      properties:
+        Id:
+          type: string
+          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+        FirstName:
+          type: string
+        LastName:
+          type: string
+        Email:
+          type: string
+          format: email
+          nullable: true
+        Phone:
+          type: string
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        errorCode:
+          type: string
