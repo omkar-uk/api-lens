@@ -8,17 +8,22 @@
  * Design intuition: The `validateCommand` orchestrates the pipeline, but this
  * module encapsulates all Salesforce-specific logic (SOQL, HTTP, variable
  * substitution) so the orchestrator stays focused on control flow.
+ *
+ * We use the built-in global fetch (Node 18+) rather than an external package.
+ * The jose module already depends on it, and the project requires Node 18+.
  */
 
 // We use the built-in global fetch (Node 18+) rather than an external package.
 // The jose module already depends on it, and the project requires Node 18+.
+
+import dotenv from 'dotenv';
 
 /**
  * Fetches real test records from Salesforce via SOQL for each fixture.
  *
  * For each fixture in `fixturesConfig`, this function:
  *   1. Runs the SOQL query against the connected org.
- *   2. If the query returns 0 records, immediately returns `null`
+ *   2. If the query returns 0 records, immediately throws `NoTestDataError`
  *      (the pipeline stops — exit code 2 in validateCommand).
  *   3. Otherwise, extracts the value of the configured `field` from
  *      the first record and maps it under the fixture variable name.
@@ -31,8 +36,8 @@
  * @param accessToken   Bearer token for Salesforce API authentication.
  * @param instanceUrl   Base URL of the connected org (e.g.
  *                      `https://myorg--test.my.salesforce.com`).
- * @returns             Record of variable name → Record ID, or `null`
- *                      if any SOQL query returned no records.
+ * @returns             Record of variable name → Record ID, or throws
+ *                      `NoTestDataError` if any SOQL query returned no records.
  *
  * @throws {Error}    If any HTTP request to Salesforce fails (network,
  *                    auth, or malformed response). The validateCommand
@@ -42,7 +47,10 @@ export async function fetchFixtures(
   fixturesConfig: Record<string, { soql: string; field: string }>,
   accessToken: string,
   instanceUrl: string
-): Promise<Record<string, string> | null> {
+): Promise<Record<string, string>> {
+  // Load .env if present (no-op in CI where vars are already set)
+  dotenv.config()
+
   // Result map: variable name → Salesforce Record ID
   const results: Record<string, string> = {}
 
@@ -50,36 +58,27 @@ export async function fetchFixtures(
   for (const [varName, config] of Object.entries(fixturesConfig)) {
     const { soql, field } = config
 
-    // -----------------------------------------------------------------
-    // 1. Build the SOQL query URL for Salesforce REST API
-    //    e.g. https://myorg--test.my.salesforce.com/services/data/v57.0/query?q=SELECT+Id+FROM+Account+LIMIT+1
-    // -----------------------------------------------------------------
-    const apiVersion = '57.0' // Common LTS API version; could be env-configurable
-    const queryUrl = new URL(
-      `/services/data/${apiVersion}/query`,
-      instanceUrl
-    ).toString()
+    // ---- 1. Build the SOQL query URL ----
+    // Required env var: SF_API_VERSION (e.g. '57.0')
+    const apiVersion = process.env.SF_API_VERSION
+    if (!apiVersion) throw new Error('Missing required env var: SF_API_VERSION')
 
-    const formData = new URLSearchParams({
-      q: soql, // SOQL query, URL-encoded by URLSearchParams
-    })
+    // Construct the URL and append the SOQL query as a search parameter
+    const url = new URL(`/services/data/${apiVersion}/query`, instanceUrl)
+    url.searchParams.set('q', soql)
 
-    // -----------------------------------------------------------------
-    // 2. Make the GET request to the SOQL query endpoint
-    // -----------------------------------------------------------------
-    const queryResponse = await fetch(queryUrl, {
+    // ---- 2. Make the GET request to the SOQL query endpoint ----
+    const queryResponse = await fetch(url, {
       method: 'GET',
       headers: {
         // The accessToken was obtained via JWT Bearer flow
         Authorization: `Bearer ${accessToken}`,
         // Ensure we get JSON back
-        'Accept': 'application/json',
+        Accept: 'application/json',
       },
     })
 
-    // -----------------------------------------------------------------
-    // 3. Handle non-2xx responses from Salesforce
-    // -----------------------------------------------------------------
+    // ---- 3. Handle non-2xx responses from Salesforce ----
     if (!queryResponse.ok) {
       const errorText = await queryResponse.text()
       throw new Error(
@@ -88,23 +87,20 @@ export async function fetchFixtures(
       )
     }
 
-    // -----------------------------------------------------------------
-    // 4. Parse the JSON response and check for results
-    // -----------------------------------------------------------------
+    // ---- 4. Parse the JSON response and check for results ----
     const queryData = await queryResponse.json()
 
     // Salesforce returns { totalSize, done, records: [...] }
     // We check totalSize === 0 as the "no data" condition.
     if (queryData.totalSize === 0 || !queryData.records) {
-      // Immediately throw with descriptive information so the caller
-      // (validateCommand) can surface the exact fixture + SOQL that failed.
+      // Throw with descriptive info so validateCommand can surface the exact
+      // fixture name and SOQL that failed.
       throw new NoTestDataError(varName, soql)
     }
 
-    // -----------------------------------------------------------------
-    // 5. Extract the configured field from the first record
-    // -----------------------------------------------------------------
-    // typical shape: { records: [ { Id: '003...', Name: '...' }, ... ] }
+    // ---- 5. Extract the configured field from the first record ----
+    // Typical Salesforce REST response shape:
+    //   { records: [ { Id: '003...', Name: 'Account Name', ... }, ... ] }
     const firstRecord = queryData.records[0]
     if (!firstRecord || !(field in firstRecord)) {
       throw new Error(
@@ -117,21 +113,20 @@ export async function fetchFixtures(
     results[varName] = recordId
   }
 
-  // -----------------------------------------------------------------
-  // 6. All fixtures returned data successfully → return the map
-  // -----------------------------------------------------------------
+  // ---- 6. All fixtures returned data successfully → return the map ----
   return results
 }
 
 /**
- * Throws if any SOQL query returned zero records.
+ * Error thrown when a SOQL query returns zero records.
  * The error message includes the fixture name and the exact SOQL that failed.
  * Callers (validateCommand) should catch this and surface it to the user.
  */
 export class NoTestDataError extends Error {
-  constructor(public varName: string, public soql: string) {
-    super(
-      `No test data found for fixture '${varName}': SOQL '${soql}' returned 0 rows`
-    )
+  constructor(
+    public varName: string,
+    public soql: string
+  ) {
+    super(`No test data found for fixture '${varName}': SOQL '${soql}' returned 0 rows`)
   }
 }
