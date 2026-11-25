@@ -1,8 +1,22 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { validateCommand } from './commands/validate.js';
+import 'dotenv/config';
 
 const program = new Command();
+
+export enum ExitCode {
+  SUCCESS,
+  CONTRACT_FAILURE,
+  TOOL_ERROR,
+}
+
+// Exported error class used when a SOQL query returns zero records.
+export class NoTestDataError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
 
 program
   .name('api-lens')
@@ -20,7 +34,7 @@ program
       await validateCommand(contractFile, options);
     } catch (error) {
       console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
-      process.exitCode = 2;
+      process.exitCode = ExitCode.TOOL_ERROR;
     }
   });
 

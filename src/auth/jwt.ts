@@ -15,10 +15,9 @@
  * formats via Node.js's `createPrivateKey`.
  */
 
-import { z } from 'zod';
-import { SignJWT } from 'jose'; // Jose library v6 for JWT signing
 import { createPrivateKey } from 'crypto'; // Node.js crypto for PEM key parsing
-import dotenv from 'dotenv'; // For loading env vars
+import { SignJWT } from 'jose'; // Jose library v6 for JWT signing
+import { z } from 'zod';
 
 // ---------------------------------------------------------------------------
 // Configuration Types
@@ -217,9 +216,6 @@ export async function getAuthCredentials(options: AuthOptions): Promise<AuthCred
  * @throws {Error} If required env vars are missing — clear error message
  */
 export function loadAuthOptionsFromEnv(): AuthOptions {
-  // Load .env if present (no-op in CI where vars are already set)
-  dotenv.config();
-
   // Required: these MUST be set
   const consumerKey = process.env.SF_CONSUMER_KEY;
   const username = process.env.SF_USERNAME;
@@ -239,24 +235,3 @@ export function loadAuthOptionsFromEnv(): AuthOptions {
     loginUrl,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Usage Example (for documentation — not executed)
-// ---------------------------------------------------------------------------
-/*
-// In cli.ts or validate.ts, you'd do something like:
-
-import { getAuthCredentials, loadAuthOptionsFromEnv } from './auth/jwt.js';
-
-// Option A: From env vars (CI/CD)
-const options = loadAuthOptionsFromEnv();
-const { accessToken, instanceUrl } = await getAuthCredentials(options);
-
-// Option B: Passed directly (for testing or programmatic use)
-// const options: AuthOptions = {
-//   consumerKey: '0123A00000xyz',
-//   username: 'integration@example.com',
-//   privateKey: `-----BEGIN RSA PRIVATE KEY-----\n...your key...\n-----END RSA PRIVATE KEY-----`,
-// };
-// const { accessToken, instanceUrl } = await getAuthCredentials(options);
-*/

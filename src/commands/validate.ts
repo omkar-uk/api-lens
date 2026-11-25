@@ -3,6 +3,8 @@ import { loadYaml } from '../config/yaml-loader.js';
 import { loadOpenAPISpec } from '../spec/loader.js';
 import { validateRoute } from '../validator/schema.js';
 import { getAuthCredentials, loadAuthOptionsFromEnv } from '../auth/jwt.js';
+import { ExitCode, NoTestDataError } from '../cli.js';
+import { fetchFixtures } from '../salesforce/client.js';
 
 interface validateOptions {
   verbose?: boolean;
@@ -30,7 +32,7 @@ export async function validateCommand(contractFile: string, options: validateOpt
   const parsed = ContractSchema.safeParse(rawContract);
   if (!parsed.success) {
     console.error('Contract validation failed:', parsed.error.message);
-    process.exitCode = 2;
+    process.exitCode = ExitCode.TOOL_ERROR;
     return;
   }
 
@@ -43,15 +45,33 @@ export async function validateCommand(contractFile: string, options: validateOpt
   const route = validateRoute(spec, contract.endpoint, contract.method);
   if (!route.ok) {
     console.error(`Error: ${route.message}`);
-    process.exitCode = 2;
+    process.exitCode = ExitCode.TOOL_ERROR;
     return;
   }
 
   // 4. Authenticate with JWT...
   const authOptions = loadAuthOptionsFromEnv();
   const { accessToken, instanceUrl } = await getAuthCredentials(authOptions);
-  
+
   // 5. Fetch test data via SOQL...
-  
+  let fixtures: Record<string, string>;
+  try {
+    const apiVersion = process.env.SF_API_VERSION;
+    if (!apiVersion) throw new Error('Missing required env var: SF_API_VERSION');
+
+    fixtures = (await fetchFixtures(contract.fixtures, {
+      accessToken,
+      instanceUrl,
+      apiVersion,
+    })) as Record<string, string>;
+  } catch (error: any) {
+    if (error instanceof NoTestDataError) {
+      console.error(`Error: ${error.message}`);
+    } else {
+      console.error(`Error: ${error.message}`);
+    }
+    process.exitCode = ExitCode.TOOL_ERROR;
+    return;
+  }
   // etc.
 }
