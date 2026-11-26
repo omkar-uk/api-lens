@@ -169,6 +169,7 @@ components:
         - message
         - id
         - data
+
       properties:
         success:
           type: boolean
@@ -223,8 +224,22 @@ components:
 
     ErrorResponse:
       type: object
+      additionalProperties: false
+      required:
+        - success
+        - message
+        - id
+        - data
       properties:
+        success:
+          type: boolean
+          description: Indicates if the operation succeeded.
         message:
           type: string
-        errorCode:
-          type: string
+          description: Human-readable error message.
+        id:
+          $ref: '#/components/schemas/SalesforceId'
+          description: Error identifier.
+        data:
+          nullable: true
+          description: Reserved for future use; currently null.

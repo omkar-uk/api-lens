@@ -11,7 +11,7 @@ import {
   callApexRest,
   NoTestDataError,
 } from '../salesforce/client.js';
-import type { ValidationReport } from '../report/index.js';
+import type { ValidationReport, ValidationError } from '../report/index.js';
 import type { RunOutcome, ValidationEvent, ValidationPhase } from '../validation/events.js';
 import { ConsolePresenter, type ValidationPresenter } from '../validation/presenter.js';
 
@@ -50,13 +50,14 @@ const ContractSchema = z.object({
     )
     .default({}),
   body: z.record(z.string(), z.unknown()).optional().describe('Optional JSON request body'),
+  expectedStatus: z
+    .number()
+    .int()
+    .optional()
+    .describe('Expected HTTP status code. Defaults to any 2xx. Use for negative tests.'),
 });
 
 type Contract = z.infer<typeof ContractSchema>;
-
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -81,18 +82,8 @@ interface StageFailure {
 
 type StageResult<T> = StageSuccess<T> | StageFailure;
 
-// ---------------------------------------------------------------------------
-// Command
-// ---------------------------------------------------------------------------
-
 /**
  * Orchestrates the full validation pipeline for a single contract file.
- *
- * Business logic is unchanged from the original implementation. The only new
- * dependency is a `ValidationPresenter`, which receives lifecycle events.
- *
- * Exit codes are set on `process.exitCode` rather than calling `process.exit()`
- * so that async cleanup can complete naturally.
  */
 export async function validateCommand(
   contractFile: string,
@@ -454,10 +445,50 @@ async function executePipeline(
   );
 
   const validationDuration = performance.now() - validationStarted;
-  const isValid = validationResult.valid;
-  const errorCount = validationResult.valid ? 0 : validationResult.errors.length;
 
-  if (validationResult.valid) {
+  // Use nullish coalescing since ResponseValidationResult errors only exist when valid: false.
+  // When valid is true, the type is { valid: true } with no errors property.
+  // When valid is false, the type is { valid: false; contractFailure: boolean; errors: ValidationError[] }
+  const hasErrors = 'errors' in validationResult;
+  const errors: ValidationError[] = hasErrors ? (validationResult.errors ?? []) : [];
+
+  // ── expectedStatus check ──────────────────────────────────────────────
+  // If the contract specifies expectedStatus, enforce it.
+  // - If not set: happy-path defaults to any 2xx; non-2xx is a contract failure.
+  // - If set: the actual status must match exactly.
+  if (contract.expectedStatus !== undefined) {
+    if (statusCode !== contract.expectedStatus) {
+      // Type guard: we're about to mark the validation as failed,
+      // so TypeScript should narrow the type correctly.
+      (validationResult as { valid: false; contractFailure: boolean }).valid = false;
+      (validationResult as { valid: false; contractFailure: boolean }).contractFailure = true;
+      errors.push({
+        field: 'status',
+        message: `Expected HTTP ${contract.expectedStatus}, got ${statusCode}`,
+        rule: 'expectedStatus',
+        expected: String(contract.expectedStatus),
+        actual: String(statusCode),
+      });
+    }
+  } else if (statusCode < 200 || statusCode >= 300) {
+    // No expectedStatus set: non-2xx fails the contract (happy-path default)
+    // Type guard: we're about to mark the validation as failed,
+    // so TypeScript should narrow the type correctly.
+    (validationResult as { valid: false; contractFailure: boolean }).valid = false;
+    (validationResult as { valid: false; contractFailure: boolean }).contractFailure = true;
+    errors.push({
+      field: 'status',
+      message: `Expected HTTP 200, got ${statusCode}`,
+      rule: 'expectedStatus',
+      expected: '2xx',
+      actual: String(statusCode),
+    });
+  }
+
+  const isValid = validationResult.valid;
+  const errorCount = isValid ? 0 : errors.length;
+
+  if (isValid) {
     emit({
       type: 'phase:success',
       phase: 'response-validation',
@@ -483,7 +514,7 @@ async function executePipeline(
     response_code: statusCode,
     response_time: responseTime,
     isValid,
-    errors: validationResult.valid ? [] : validationResult.errors,
+    errors: isValid ? [] : errors,
   };
 
   const reportStarted = performance.now();

@@ -7,3 +7,4 @@ fixtures:
   contactId:
     soql: "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1"
     field: Id
+expectedStatus: 200
