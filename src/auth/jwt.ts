@@ -47,7 +47,7 @@ const AuthCredentialsSchema = z.object({
   accessToken: z.string(), // Bearer token for API calls
   instanceUrl: z.string(), // Base URL like https://myorg--test.my.salesforce.com
   tokenType: z.string(), // Usually "Bearer"
-  expiresIn: z.number(), // Seconds until token expires (typically 3600)
+  expiresIn: z.number().default(3600), // Seconds until token expires (typically 3600)
 });
 
 type AuthCredentials = z.infer<typeof AuthCredentialsSchema>;

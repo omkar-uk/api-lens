@@ -1,8 +1,8 @@
-# Swagger Validation Pipeline for Salesforce Apex REST
+# api-lens
 
-A TypeScript command-line tool that checks whether live Salesforce Apex REST endpoints still behave the way their OpenAPI (Swagger) specification says they do, and fails your CI pipeline when they don't.
+A TypeScript command-line tool that checks whether live Salesforce Apex REST endpoints still behave the way their OpenAPI specification says they do, and fails your CI pipeline when they don't.
 
-> **Status: in development.** The behaviour described here comes from a Python proof of concept and is being rebuilt in TypeScript. Command names, flags and file formats below are the planned design and may change. `sfcontract` is a working name for the CLI.
+The validator is deliberately independent of the presentation layer. The same run can be shown in the interactive terminal interface, printed as plain text, or emitted as machine-readable JSON without changing the validation logic or exit codes.
 
 ---
 
@@ -10,37 +10,120 @@ A TypeScript command-line tool that checks whether live Salesforce Apex REST end
 
 Salesforce developers often change Apex REST endpoints: a field is renamed, a required property is removed, a number becomes text. Systems that depend on those endpoints then break, and the problem is usually found late, in testing or production.
 
-This tool catches that kind of drift early. For each endpoint it:
+`api-lens` catches that drift early. For each contract it:
 
-1. Reads the OpenAPI specification stored in your repository.
-2. Logs in to Salesforce and fetches real test records with SOQL.
-3. Calls the live Apex REST endpoint.
-4. Compares the real response with the schema in the specification.
-5. Prints a report that shows exactly which fields failed and why, and exits with a code your pipeline can act on.
+1. Reads the contract YAML and the OpenAPI specification stored in your repository.
+2. Logs in to Salesforce using the OAuth JWT Bearer flow.
+3. Fetches real test records with SOQL.
+4. Calls the live Apex REST endpoint with the configured HTTP method and optional JSON body.
+5. Compares the response against the schema for the returned status code.
+6. Shows exactly which fields failed and why, then exits with a code your pipeline can act on.
 
-The OpenAPI file in the repository is the **single source of truth**. If the live endpoint disagrees with it, you either fix the Apex code or update the specification, before the change is merged.
-
-### What it is not
-
-Salesforce and other tools can generate or lint OpenAPI documents. This tool does something different: it **tests live behaviour** against a contract. It complements spec generators and linters rather than replacing them.
+The OpenAPI file in your repository is the **single source of truth**. If the live endpoint disagrees with it, you either fix the Apex code or update the specification before the change is merged.
 
 ---
 
 ## Features
 
-| Feature                             | What it does                                                                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Modular specs**                   | Reads OpenAPI YAML that uses `$ref` to share headers and response definitions across files and folders.                                      |
-| **Route pre-check**                 | Confirms the path, HTTP method and expected response code are documented in the spec. If not, it stops with an error and makes no HTTP call. |
-| **Dynamic test data**               | Fetches real record IDs from the target org with SOQL, so tests never rely on hard-coded IDs.                                                |
-| **Path variable binding**           | Replaces placeholders such as `{accountId}` in a path with the IDs fetched from Salesforce.                                                  |
-| **Live endpoint calls**             | Calls the Apex REST endpoint under `/services/apexrest` and records the status code and response time.                                       |
-| **Schema validation**               | Checks the response body against the schema for the returned status code.                                                                    |
-| **Precise error reports**           | Lists every violation with the field path, a message, the failed rule and the expected type.                                                 |
-| **CI-friendly exit codes**          | Returns a non-zero exit code when a contract check fails, so the pipeline step fails.                                                        |
-| **JSON and readable output**        | Prints a readable summary for people and a JSON report for machines.                                                                         |
-| **Secure, non-interactive login**   | Authenticates with the OAuth JWT Bearer flow, so no password or long-lived token is stored.                                                  |
-| **Apex log profiling (diagnostic)** | When an endpoint is slow, a workflow turns Salesforce debug logs into a call tree and performance profile.                                   |
+| Feature                           | What it does                                                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Interactive terminal UI**       | Shows the contract, the live validation pipeline, the active step and a final report in one restrained view       |
+| **Typed presentation boundary**   | The validation engine emits typed events; TUI, plain text and JSON are interchangeable presenters                 |
+| **Modular specs**                 | Reads OpenAPI 3.0 YAML that uses `$ref` to share schemas across files and folders                                 |
+| **Route pre-check**               | Confirms the path and HTTP method are documented before making any HTTP call                                      |
+| **Dynamic test data**             | Fetches real record IDs from the target org with SOQL, so tests never rely on hard-coded IDs                      |
+| **Path variable binding**         | Replaces `{placeholders}` in a path with values fetched from Salesforce                                           |
+| **Request body support**          | Sends a JSON body for POST/PUT requests, with fixture substitution in body fields                                 |
+| **Live endpoint calls**           | Calls the Apex REST endpoint and records the status code and response time                                        |
+| **Schema validation**             | Checks the response body against the schema for the returned HTTP status code                                     |
+| **Precise error reports**         | Lists every violation with the field path, message, failed rule, expected value and, where safe, the actual value |
+| **Error inspector**               | Optionally browse and filter large AJV error collections interactively after a failure                            |
+| **CI-friendly exit codes**        | Returns `0` for a pass, `1` for a contract violation and `2` for a tool error                                     |
+| **JSON output**                   | Keeps stdout machine-readable for pipelines and other tools                                                       |
+| **Terminal-aware fallbacks**      | Never draws an interactive UI in CI, pipes, dumb terminals or colourless environments                             |
+| **Secure, non-interactive login** | Authenticates with the OAuth JWT Bearer flow — no password or long-lived token stored                             |
+
+---
+
+## Interactive terminal interface
+
+The TUI starts automatically when **both stdin and stdout are TTYs** and no disabling condition applies. It uses the normal terminal screen buffer, not the alternate screen, so the completed validation stays in scrollback after the process exits.
+
+The interface has four parts:
+
+- A small identity header with a context-sensitive keyboard hint.
+- A contract block showing the specification, contract file, HTTP method, endpoint and fixture count.
+- A validation pipeline with ten steps. The active row is highlighted, completed rows stay quiet, and failures show the real AJV error under the active step.
+- A footer with the current state, completed step count and cancellation hint.
+
+There is no fabricated progress percentage. Live text such as `Establishing Salesforce JWT Bearer session` comes from the engine, and timings are measured, not estimated.
+
+```text
+  api-lens                                                       [?] Help
+
+  Salesforce Apex REST Contract Validation
+
+  CONTRACT
+  Specification   contacts.v1.api.yaml
+  Contract        contacts.v1.contract.yaml
+  Endpoint        POST /services/apexrest/contacts
+  Fixtures        1 SOQL query
+
+  VALIDATION PIPELINE
+  ✓  Load contract configuration                                    2 ms
+  ✓  Validate contract configuration                                0 ms
+  ✓  Load OpenAPI specification                                    18 ms
+  ✓  Verify endpoint and HTTP method                                0 ms
+  ✓  Salesforce authentication                                    431 ms
+  ✓  Fetch SOQL fixtures                                          182 ms
+  ✓  Resolve request variables                                      0 ms
+  ✓  Execute Apex REST request                                    142 ms
+  ✓  Validate response schema                                       3 ms
+  ✓  Generate report                                                0 ms
+
+  RUNNING  10/10                       [?] Help   [Ctrl+C] Cancel
+```
+
+The final frame drops the live footer and replaces the in-progress detail with a scrollback-safe result: status, endpoint, method, HTTP status, response time, schema result and the validation errors. On failure the report ends with a hint to rerun with `--inspect`.
+
+### Controls
+
+| Key             | Action                                                                         |
+| --------------- | ------------------------------------------------------------------------------ |
+| `?`             | Toggle the keyboard-help panel                                                 |
+| `Ctrl+C`        | Cancel the run, restore the terminal and terminate                             |
+| `j` / `k`       | Move through validation errors in the inspector                                |
+| `↑` / `↓`       | Move through validation errors                                                 |
+| `PgUp` / `PgDn` | Page through errors                                                            |
+| `Home` / `End`  | Jump to the first or last error                                                |
+| `/` or `f`      | Start filtering errors by field, rule, expected value, actual value or message |
+| `Enter`         | Apply the filter, or close the inspector from the list                         |
+| `Esc`           | Clear the filter, or close the inspector when the filter is empty              |
+| `q`             | Close the inspector                                                            |
+
+The error inspector opens only after a failed response validation and only when the terminal is interactive. It is available with `--inspect`; `--no-ui` and non-interactive modes print the compact error list instead.
+
+### When the TUI is disabled
+
+The plain presenter is used automatically when any of these is true:
+
+- `--no-ui` is passed.
+- `--json` is passed.
+- stdin or stdout is not a TTY (pipes, file redirection, test harnesses).
+- `CI` is set to a truthy value such as `CI=true`.
+- `TERM=dumb`.
+- `NO_COLOR` is present in the environment.
+- `--no-color` is passed.
+
+`--no-animation` keeps the TUI but removes the spinner and the short startup reveal. `--ascii` replaces Unicode markers and spinners with portable ASCII characters. Colour output uses only the basic 16-colour or 256-colour ANSI palettes; 24-bit colour sequences are never emitted. Status is always conveyed with text and symbols as well as colour.
+
+### Rendering constraints
+
+- Maximum animation rate: 10 frames per second (100 ms interval).
+- Resize events recompute the layout immediately.
+- Terminal width is clipped before every write; wide CJK characters and combining marks are measured correctly.
+- Raw mode, cursor visibility, keypress listeners, resize listeners and signal listeners are restored on success, failure, cancellation and partial-start failures.
+- No `process.exit()` is called from the presentation layer before cleanup.
 
 ---
 
@@ -48,58 +131,131 @@ Salesforce and other tools can generate or lint OpenAPI documents. This tool doe
 
 ```mermaid
 flowchart TD
-    A["sfcontract validate"] --> B["Load test definition<br/>and OpenAPI spec"]
-    B --> C{"Path, method and<br/>response code in spec?"}
-    C -- no --> X["Stop: route not documented<br/>no HTTP call made"]
-    C -- yes --> D["Log in to Salesforce<br/>JWT Bearer flow"]
-    D --> E["Fetch real records<br/>via SOQL"]
-    E --> F{"Test records found?"}
-    F -- no --> Y["Stop: no test data found"]
-    F -- yes --> G["Substitute path variables<br/>call Apex REST endpoint"]
-    G --> H["Validate response<br/>against JSON Schema"]
-    H --> I["Print report<br/>set exit code"]
+    A["api-lens validate contract.yaml"] --> B["Load contract YAML"]
+    B --> C["Validate contract fields"]
+    C --> D["Load and dereference OpenAPI spec"]
+    D --> E{"Path and method in spec?"}
+    E -- no --> X["Stop: route not documented, exit 2"]
+    E -- yes --> F["Authenticate: JWT Bearer flow"]
+    F --> G["Fetch test records via SOQL"]
+    G --> H{"Records found?"}
+    H -- no --> Y["Stop: no test data, exit 2"]
+    H -- yes --> I["Substitute path and body variables"]
+    I --> J["Call Apex REST endpoint"]
+    J --> K["Validate response against OpenAPI schema"]
+    K --> L["Present report and set exit code"]
 ```
 
-**Step by step**
+The engine emits a `run:start` event, one `phase:start` / `phase:success` or `phase:failure` pair per step, request and validation summaries, and finally a typed `RunOutcome`. Presenters consume those events:
 
-1. **Load.** The CLI reads a test definition for the endpoint and the OpenAPI file it points to. All `$ref` links are resolved into one complete specification.
-2. **Pre-check.** It confirms the path, method and response code exist in the spec.
-3. **Authenticate.** It signs a short-lived JWT with your private key and exchanges it for an access token and the org's instance URL.
-4. **Fetch test data.** It runs your SOQL queries for real record IDs. If a query returns nothing, it stops with a clear message.
-5. **Call the endpoint.** It fills in path variables, calls the endpoint and measures latency.
-6. **Validate.** It picks the schema for the returned status code and checks the response body against it.
-7. **Report.** It prints the result and sets the exit code.
+- `ConsolePresenter` preserves the original plain-text and JSON output.
+- `TuiPresenter` renders the interactive interface.
+- Future presenters (JUnit, HTML, Slack) can subscribe to the same events without touching authentication, HTTP, OpenAPI or AJV code.
 
-### Example report
+The interface never performs validation work itself. It only renders state derived from events and formats safe descriptions of values already produced by the validator.
+
+---
+
+## Example reports
+
+### Interactive final report
+
+```text
+  VALIDATION RESULT
+
+  ✗ CONTRACT VIOLATION
+
+  Endpoint          POST /services/apexrest/contacts
+  Method            POST
+  HTTP Status       200 OK
+  Response Time     142.00 ms
+  Schema Check      FAILED
+
+  CONTRACT VIOLATION
+  1 endpoint checked · 1 schema violation
+
+  VALIDATION ERRORS
+
+  1. allowances[0].remainingAllowance
+     Rule        type
+     Expected    number
+     Actual      string "42"
+     Message     must be number
+```
+
+### Plain output (`--no-ui` or non-TTY)
+
+```text
+  ✗ FAIL
+  Endpoint : GET /services/apexrest/contacts
+  Status   : 200
+  Time     : 142.38 ms
+  1 validation error(s):
+    • allowances -> 0 -> remainingAllowance: must be number
+```
+
+### JSON output (`--json`)
 
 ```json
 {
-  "spec_endpoint": "/user/v1/{sqhId}/allowance",
-  "endpoint_method": "GET",
+  "spec_endpoint": "/services/apexrest/contacts",
+  "endpoint_method": "POST",
   "response_code": 200,
   "response_time": 142.38,
   "isValid": false,
   "errors": [
     {
       "field": "allowances -> 0 -> remainingAllowance",
-      "message": "'five' is not of type 'number'",
+      "message": "must be number",
       "rule": "type",
-      "expected": "number"
+      "expected": "number",
+      "actual": "string \"42\""
     }
   ]
 }
 ```
 
-- `isValid: true` means the live response matches the contract.
-- `isValid: false` means you should read the `errors` list, then update either the Apex code or the OpenAPI YAML so they agree before merging.
+`actual` is optional and intentionally short. Objects and arrays are described by type rather than dumped, strings are length-limited, and control characters are removed. The original JSON shape remains valid for consumers that ignore the new optional field.
 
-### Exit codes
+- `isValid: true` — the live response matches the contract.
+- `isValid: false` — read the `errors` list, then update either the Apex code or the OpenAPI YAML before merging.
 
-| Code | Meaning                                                                                    |
-| ---- | ------------------------------------------------------------------------------------------ |
-| `0`  | Every check passed.                                                                        |
-| `1`  | One or more contract checks failed.                                                        |
-| `2`  | The tool could not run: bad configuration, login failure, no test data or a network error. |
+### Output modes
+
+| Mode            | Selected when                                       | stdout                            | stderr                               |
+| --------------- | --------------------------------------------------- | --------------------------------- | ------------------------------------ |
+| Interactive TUI | TTY and no disabling condition                      | Live ANSI frames and final report | Fatal diagnostics only               |
+| Plain text      | `--no-ui`, non-TTY, CI, dumb or colourless terminal | Final report                      | Fatal diagnostics; verbose notes     |
+| JSON            | `--json`                                            | One JSON object and nothing else  | Fatal diagnostics; verbose notes     |
+| JSON + verbose  | `--json --verbose`                                  | One JSON object and nothing else  | Verbose notes plus fatal diagnostics |
+
+In JSON mode, verbose progress never goes to stdout, so the output can be piped directly into `jq` or another program.
+
+---
+
+## Exit codes
+
+| Code | Meaning                                                                                                                |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `0`  | All contract checks passed.                                                                                            |
+| `1`  | One or more response validation checks failed (the response does not match the OpenAPI schema).                        |
+| `2`  | The tool could not run: invalid contract, bad configuration, authentication failure, no test data, or a network error. |
+
+| Scenario                                      | Exit code |
+| --------------------------------------------- | --------- |
+| Invalid contract YAML                         | `2`       |
+| Invalid contract configuration                | `2`       |
+| OpenAPI specification cannot be loaded        | `2`       |
+| Endpoint or method missing from OpenAPI       | `2`       |
+| JWT authentication fails                      | `2`       |
+| SOQL query returns no records                 | `2`       |
+| Salesforce network request fails or times out | `2`       |
+| Response body is not valid JSON               | `2`       |
+| Response status code not documented in spec   | `1`       |
+| Response body does not match OpenAPI schema   | `1`       |
+| All checks pass                               | `0`       |
+
+Cancellation with `Ctrl+C` follows the operating system's conventional signal status after the terminal is restored.
 
 ---
 
@@ -107,53 +263,59 @@ flowchart TD
 
 ```text
 src/
-├── cli.ts                    # Entry point, command and flag parsing
+├── cli.ts                    # Entry point, flags and presenter selection
+├── constants.ts              # Shared constants (ExitCode enum)
 ├── commands/
-│   └── validate.ts           # The validate command
-├── config/                   # Config loading and validation
+│   └── validate.ts           # Pipeline orchestration and event emission
+├── config/
+│   └── yaml-loader.ts        # Safe YAML file loading
 ├── auth/
-│   └── jwt.ts                # JWT Bearer login, access token handling
+│   └── jwt.ts                # JWT Bearer login, access token exchange
 ├── salesforce/
-│   └── client.ts             # SOQL queries, path variables, endpoint calls
+│   └── client.ts             # SOQL queries, substitution, Apex REST calls
 ├── spec/
-│   └── loader.ts             # YAML loading and $ref resolution
+│   └── loader.ts             # OpenAPI YAML loading and $ref resolution
 ├── validator/
-│   └── schema.ts             # Route pre-check and response validation
-└── report/                   # Console and JSON report output
-test/                         # Unit and CLI tests
-package.json
-tsconfig.json
+│   └── schema.ts             # Route pre-check and response validation (AJV)
+├── report/
+│   ├── index.ts              # Report types and plain/JSON output
+│   ├── describe.ts           # Safe actual-value descriptions
+│   └── sanitize.ts           # Secret and control-character redaction
+├── validation/
+│   ├── events.ts             # Typed lifecycle events and pipeline phases
+│   └── presenter.ts          # Presenter interface and plain presenter
+└── tui/
+    ├── index.ts              # Interactive presenter and lifecycle wiring
+    ├── terminal.ts           # Mode detection, raw mode, signals, cleanup
+    ├── renderer.ts           # Cursor-up live region
+    ├── state.ts              # Pure UI state and reducer
+    ├── theme.ts              # Adaptive palette and symbol sets
+    ├── text.ts               # ANSI-aware width, wrapping and truncation
+    ├── keyboard.ts           # Keypress decoding
+    ├── inspector.ts          # Filterable validation-error browser
+    ├── animations.ts         # 10 fps frame clock
+    ├── layout.ts             # Shared layout primitives
+    └── components/           # Header, contract, pipeline, progress, status
+test/
+├── salesforce-client.test.ts # SOQL, substitution and Apex REST
+├── validator-schema.test.ts  # Route pre-check and response validation
+├── report.test.ts            # Plain and JSON report output
+├── validate-command.test.ts  # Full pipeline and exit-code integration
+├── validate-events.test.ts   # Event order, presenter isolation, JSON cleanliness
+├── tui-*.test.ts             # Text, theme, state, components, terminal, presenter
+└── helpers/                  # Fake TTY streams and signal targets
 ```
 
-| Module                 | Responsibility                                                               |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `cli.ts`               | Parses commands and flags, sets the exit code.                               |
-| `commands/validate.ts` | Runs the full flow for one or more test definitions.                         |
-| `auth/jwt.ts`          | Signs the JWT and gets a fresh access token on each run.                     |
-| `salesforce/client.ts` | Runs SOQL, fills in path variables and sends HTTP requests.                  |
-| `spec/loader.ts`       | Resolves `$ref` links across folders and returns one unrolled specification. |
-| `validator/schema.ts`  | Checks the route in the spec, then validates responses.                      |
-| `report/`              | Builds the readable and JSON reports.                                        |
-
-### Repository layout for your specs and tests
-
-Specs and test definitions live next to each endpoint, so a developer can validate one endpoint without running unrelated suites:
-
-```text
-common/
-├── headers.v1.yaml
-└── responses.v1.yaml
-salesforce/
-└── allowances/
-    ├── allowances.v1.api.yaml          # OpenAPI spec
-    └── allowances.v1.contract.yaml     # Test definition: SOQL, path variables, endpoint
-```
-
-Benefits:
-
-- **Isolated testing.** Change one Apex controller, then validate only its endpoint.
-- **Targeted CI.** A pipeline can look at the changed paths in a pull request and run only the matching tests.
-- **Simple test data.** SOQL queries and path variables sit beside the spec instead of in global config.
+| Module                 | Responsibility                                                       |
+| ---------------------- | -------------------------------------------------------------------- |
+| `cli.ts`               | Parses commands and flags, chooses the presenter, sets the exit code |
+| `commands/validate.ts` | Orchestrates one contract through the unchanged business pipeline    |
+| `auth/jwt.ts`          | Signs the JWT and exchanges it for an access token                   |
+| `salesforce/client.ts` | SOQL, variable substitution and Apex REST HTTP calls                 |
+| `spec/loader.ts`       | Resolves `$ref` links and returns a complete specification           |
+| `validator/schema.ts`  | Route pre-check and AJV-based response validation                    |
+| `validation/*`         | Presentation-neutral lifecycle events and presenter contract         |
+| `tui/*`                | Terminal capability detection, rendering, input and cleanup          |
 
 ---
 
@@ -161,138 +323,291 @@ Benefits:
 
 ### Prerequisites
 
-- Node.js (current LTS version) and npm
-- A Salesforce sandbox with an External Client App that has the JWT Bearer flow enabled, and an integration user that can run the SOQL queries and call the endpoints under test
-- A private key and certificate pair for the login (see below)
+- **Node.js 22.19.0 or later** (see [Compatibility](#compatibility))
+- A Salesforce sandbox or Developer org with an External Client App that has the JWT Bearer flow enabled
+- An integration user with permission to run the SOQL queries and call the endpoints under test
+- A private key and self-signed certificate for the JWT flow
+- A UTF-8 terminal for Unicode symbols and spinner frames (otherwise use `--ascii`)
 
-### Install
+### Install dependencies
 
 ```bash
-npm install -g sfcontract
-# or run without installing
-npx sfcontract --help
+npm install
+```
+
+### Build
+
+```bash
+npm run build
 ```
 
 ### Set up authentication
 
-1. **Generate a key and certificate:**
-
-   ```bash
-   openssl genrsa -out server.key 2048
-   openssl req -new -x509 -key server.key -out server.crt -days 365 -subj "/CN=sfcontract"
-   ```
-
-2. **Create an External Client App** in Salesforce Setup: enable OAuth, add the `api` scope, tick **Enable JWT Bearer Flow**, and upload `server.crt`.
-3. **Pre-authorize** a dedicated integration user for the app with the minimum permissions needed.
-4. **Provide these values** to the CLI through environment variables or your CI secret store, never in the repository:
-   - the app's Consumer Key
-   - the integration user's username
-   - the private key (`server.key`) as a file path or contents
-   - the login URL (sandbox: `https://test.salesforce.com`, or your My Domain URL)
-
-The certificate expires after the number of days you set. Generate a new pair and upload it before then.
-
-### Describe an endpoint test
-
-Create a test definition next to the spec (planned format):
-
-```yaml
-# salesforce/account/account.v1.contract.yaml
-spec: salesforce/account/account.v1.api.yaml
-endpoint: /account/v1/{accountId}/payment
-method: GET
-fixtures:
-  accountId:
-    soql: "SELECT Id FROM Account WHERE Type = 'Customer' LIMIT 1"
-    field: Id
-```
-
-### Run it
+Generate a key and certificate:
 
 ```bash
-sfcontract validate salesforce/account/account.v1.contract.yaml
+openssl genrsa -out server.key 2048
+openssl req -new -x509 -key server.key -out server.crt -days 365 -subj "/CN=api-lens"
 ```
 
-In CI, the step fails automatically when the exit code is not `0`.
+Create an External Client App in Salesforce Setup:
+
+- Enable OAuth and add the `api` scope.
+- Enable the JWT Bearer flow.
+- Upload `server.crt`.
+- Pre-authorize a dedicated integration user for the app.
+
+Set environment variables (or add them to `.env`):
+
+```bash
+SF_CONSUMER_KEY=your-connected-app-consumer-key
+SF_USERNAME=integration-user@your-org.com
+SF_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
+...
+-----END RSA PRIVATE KEY-----"
+SF_LOGIN_URL=https://test.salesforce.com   # sandbox; use https://login.salesforce.com for production
+SF_API_VERSION=61.0
+```
+
+> **Never commit credentials to the repository.** Use environment variables or your CI secret store.
 
 ---
 
-## Diagnosing slow endpoints: Apex log profiling
+## Defining a contract
 
-When contract testing shows high latency, use this separate diagnostic workflow to see where the time goes.
+Create a contract YAML file next to the OpenAPI spec. The contract describes what to call and how to get test data.
 
-**Prerequisites:** the Salesforce CLI (`sf`) and the Node.js package `apex-log-parser`.
+### GET request (no body)
 
-```bash
-npm install -g apex-log-parser
+```yaml
+# contacts.v1.get.contract.yaml
+spec: contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts/{contactId}
+method: GET
+
+fixtures:
+  contactId:
+    soql: 'SELECT Id FROM Contact WHERE IsActive__c = true LIMIT 1'
+    field: Id
 ```
 
-1. **Stream debug logs** from the connected org:
+### POST request with a JSON body
 
-   ```bash
-   sf apex tail log --color --debug-level "SFDC_DevConsole"
-   ```
+```yaml
+# contacts.v1.contract.yaml
+spec: contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts
+method: POST
 
-2. **Find the latest log ID.** List recent logs as JSON and take the `Id` of the first item in `result`:
+fixtures:
+  contactId:
+    soql: 'SELECT Id FROM Contact LIMIT 1'
+    field: Id
 
-   ```bash
-   sf apex list log --json
-   ```
+body:
+  id: '{contactId}' # replaced with the SOQL result at runtime
+  firstName: 'Arvind'
+  lastName: 'Sharma'
+  email: 'arvind.sharma@test.com'
+  phone: '9999999999'
+```
 
-3. **Download and parse the log** into a call tree:
+**Fixture substitution in body fields:**
 
-   ```bash
-   sf apex get log --log-id <Log-Id> | apex-log-parser --include-tree > output.json
-   ```
+- Wrap a fixture name in `{braces}` in any string body field.
+- The value is substituted at runtime before the request is sent.
+- Literal strings with no braces are passed through unchanged.
+- Numbers and booleans are passed through unchanged.
+- Nested objects and arrays are supported.
 
-4. **Render the profile.** Pass `output.json` to `visualize.js` to get a flamegraph-style view of:
-   - **Cumulative method latency:** methods that use a disproportionate share of time.
-   - **SOQL query performance:** queries inside loops or slow queries from missing indexes.
-   - **CPU vs database time:** how much of the response time goes to Apex code and how much to database waits.
+**Contract fields:**
+
+| Field      | Required | Description                                                      |
+| ---------- | -------- | ---------------------------------------------------------------- |
+| `spec`     | ✓        | Path to the OpenAPI YAML specification file                      |
+| `endpoint` | ✓        | Apex REST endpoint path, with optional `{placeholder}` variables |
+| `method`   | ✓        | HTTP method: `GET`, `POST`, `PUT`, or `DELETE`                   |
+| `fixtures` | —        | Map of variable names to SOQL queries; defaults to empty         |
+| `body`     | —        | JSON request body object; only used for POST/PUT                 |
+
+---
+
+## OpenAPI specification requirements
+
+- OpenAPI version **3.0.x**
+- The endpoint path must appear exactly as written in the contract's `endpoint` field.
+- The HTTP method must be documented under the path.
+- Response schemas are matched by HTTP status code string key (for example `"200"` or `"400"`).
+- Schemas without a `content` / `application/json` / `schema` entry are treated as "any response is valid".
+- `nullable: true` on a property is normalised to `type: ["T", "null"]` before validation.
+- Fully-resolved `$ref` links are supported (handled by `@apidevtools/swagger-parser`).
+
+---
+
+## CLI usage
+
+```bash
+# Run with tsx (development)
+npx tsx src/cli.ts validate path/to/contract.yaml
+
+# Run after building
+node dist/cli.js validate path/to/contract.yaml
+
+# Explicit modes
+node dist/cli.js validate path/to/contract.yaml --no-ui
+node dist/cli.js validate path/to/contract.yaml --json
+node dist/cli.js validate path/to/contract.yaml --inspect
+node dist/cli.js validate path/to/contract.yaml --no-animation --ascii
+```
+
+**Options:**
+
+| Flag             | Description                                                          |
+| ---------------- | -------------------------------------------------------------------- |
+| `-v, --verbose`  | Print each pipeline step and full request details                    |
+| `--json`         | Output the report as one machine-readable JSON object                |
+| `--no-ui`        | Disable the interactive terminal interface                           |
+| `--no-animation` | Disable the spinner and startup reveal                               |
+| `--no-color`     | Disable ANSI colours (this also selects the plain presenter)         |
+| `--ascii`        | Use ASCII symbols instead of Unicode                                 |
+| `--inspect`      | Browse validation errors interactively after a failed response check |
+| `-V, --version`  | Print the version number                                             |
+| `-h, --help`     | Display help                                                         |
+
+---
+
+## CI behaviour
+
+`CI=true` disables the interactive interface automatically, so pipelines never receive cursor-control or spinner sequences. The plain presenter is used unless `--json` is passed. Exit codes are stable and do not depend on the output mode.
+
+Example GitHub Actions step:
+
+```yaml
+- name: Validate Salesforce contract
+  env:
+    SF_CONSUMER_KEY: ${{ secrets.SF_CONSUMER_KEY }}
+    SF_USERNAME: ${{ secrets.SF_USERNAME }}
+    SF_PRIVATE_KEY: ${{ secrets.SF_PRIVATE_KEY }}
+    SF_LOGIN_URL: https://test.salesforce.com
+    SF_API_VERSION: '61.0'
+  run: npm run build && node dist/cli.js validate contracts/contacts.v1.contract.yaml --json
+```
+
+For human-readable diagnostics in CI logs, omit `--json`. For machine consumption, keep `--json` and parse stdout only; diagnostics are written to stderr.
+
+---
+
+## Running tests
+
+```bash
+# Run all tests once
+npm test
+
+# Watch mode
+npm run test:watch
+
+# Type-check source files
+npm run typecheck
+
+# Check formatting
+npm run format:check
+```
+
+Tests are written with [Vitest](https://vitest.dev/) and do not require a real Salesforce org or a real TTY. Network calls are mocked, and the TUI tests inject fake streams and fake signal emitters. They cover text measurement, colour detection, state transitions, component layout, terminal cleanup, presenter lifecycle, inspection mode, event ordering and JSON stdout cleanliness.
+
+---
+
+## Development
+
+```bash
+# Install dependencies
+npm install
+
+# Start in watch mode (tsx)
+npm run dev
+
+# Type-check
+npm run typecheck
+
+# Build
+npm run build
+
+# Format
+npm run format
+```
+
+The project currently has no lockfile checked in. `npm install` resolves the dependency ranges in `package.json`.
+
+---
+
+## Dependencies
+
+No dependencies were added for the interface. It is built with Node.js standard APIs (`node:readline`, `process.stdout.columns`, `process.stdout.rows`) and ANSI escape sequences.
+
+| Package                       | Purpose                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `@apidevtools/swagger-parser` | Loads OpenAPI YAML and resolves all `$ref` links       |
+| `ajv` + `ajv-formats`         | Validates response bodies against JSON Schema          |
+| `jose`                        | Signs the JWT for the Salesforce OAuth JWT Bearer flow |
+| `zod`                         | Runtime validation of contract files and API responses |
+| `yaml`                        | Safe YAML parsing                                      |
+| `commander`                   | Command and flag parsing                               |
+| `dotenv`                      | Loads `.env` files for local development               |
+| `node-fetch`                  | HTTP requests to Salesforce                            |
+
+---
+
+## Compatibility
+
+| Area           | Behaviour                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js        | `>=22.19.0` declared in `engines.node`                                                                                            |
+| Why that floor | `@apidevtools/swagger-parser@13` requires Node `>=22.19.0`; Commander 15 requires `>=22.12.0`                                     |
+| Verified with  | Node 22.19.0, 24.19.0 and 26.13.0 (type-check, tests and build)                                                                   |
+| Module system  | ESM (`"type": "module"`), built with `module: nodenext`                                                                           |
+| TypeScript     | Uses the repository's existing strict settings (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) |
+| Runtime APIs   | Standard Node.js only; no Bun APIs, native FFI or experimental flags                                                              |
+| TUI technology | `node:readline`, ANSI escapes and standard timers; no OpenTUI, React or Ink                                                       |
+| Windows        | ANSI output works on modern Windows terminals; use `--ascii` if Unicode is unavailable                                            |
+| CI             | `CI=true`, `NO_COLOR` and non-TTY streams automatically select non-interactive output                                             |
+
+The engine, authentication, HTTP, OpenAPI loading, AJV validation and fixture handling were not moved or rewritten. Their public behaviour, messages where tests depend on them, and exit codes are preserved.
 
 ---
 
 ## Design notes
 
-- **Read-only by default.** Validation should only call endpoints that read data. Use a sandbox, not production.
+- **Presentation is replaceable.** Validation emits events; presenters render them. Rendering failures cannot abort validation or change the result.
+- **Read-only by default.** Validation calls the endpoint but does not write to any file or database. Use a sandbox, not production.
 - **No stored secrets.** A fresh access token is requested on every run and never written to disk. Keys stay in your secret store.
-- **OpenAPI 3.0.** Salesforce agent actions use OpenAPI 3.0.0. OpenAPI 3.0 schemas differ slightly from plain JSON Schema (for example `nullable`), so the validator converts the schema dialect before checking responses.
-- **Circular references.** `$ref` loops are reported as warnings, not silently dropped, so nothing disappears from validation unnoticed.
-- **Clear failures.** Missing test data, an undocumented route and a failed login each produce a specific message and exit code `2`, not a stack trace.
-
-### Main libraries
-
-| Package                             | Purpose                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------ |
-| `ajv` and `ajv-formats`             | Validates responses against JSON Schema                                  |
-| `@apidevtools/swagger-parser`       | Loads the OpenAPI file, resolves `$ref` links and checks the spec itself |
-| `yaml`                              | Parses YAML safely                                                       |
-| `jose`                              | Signs the JWT for the login                                              |
-| Node's built-in `fetch`             | Calls the Salesforce REST API                                            |
-| `commander` (or Node's `parseArgs`) | Command and flag parsing                                                 |
-| `vitest`                            | Tests                                                                    |
+- **Untrusted text is sanitised.** API messages and AJV strings have control characters stripped before display; diagnostics redact common token and credential patterns.
+- **OpenAPI 3.0.** The validator normalises `nullable` and uses AJV with `strict: false`.
+- **HTTP errors are preserved.** 4xx and 5xx responses from the Apex endpoint are captured and validated against the spec; they are not thrown as network errors.
+- **Circular references.** `$ref` loops in the OpenAPI spec are reported by `@apidevtools/swagger-parser`, not silently dropped.
+- **No alternate screen.** The final frame and report remain in scrollback after the process exits.
+- **No invented metrics.** Durations come from `performance.now()`; the UI does not display a percentage when the work is not measurable.
 
 ---
 
-## End goal
+## Known limitations
 
-Make Apex REST contracts **enforceable automatically**, so that no API change reaches production unless the live endpoint still matches its published OpenAPI specification.
+- Only `application/json` response bodies are validated. Other content types (XML, plain text) are treated as valid when the spec does not require JSON.
+- Only the first SOQL record is used for each fixture. Pagination is not supported.
+- Multiple contract files cannot be validated in a single command invocation yet.
+- The error inspector is terminal-only and keyboard-only; it is unavailable with `--no-ui`, `--json`, or non-TTY streams.
+- `NO_COLOR` and `--no-color` disable the interactive interface as well as colour, matching the safe non-interactive rule.
+- The interface does not use mouse input, alternate-screen panes, or a persistent history view.
+- The repository's ESLint configuration is currently blocked by an upstream incompatibility between TypeScript 7 and `typescript-eslint` 8. `npm run typecheck`, `npm test`, `npm run build` and `npm run format:check` are the supported verification commands.
+- The Apex log profiling workflow described in earlier versions of this README has been removed from scope; it has not been implemented.
 
-In practice, that means a tool that:
+---
 
-- runs on every pull request in CI and **fails the build** when an endpoint drifts from its contract,
-- tests only the endpoints affected by a change,
-- gives developers readable, field-level reports,
-- works against sandboxes with minimal, non-interactive credentials,
-- and installs with one command on any machine that has Node.js.
+## Roadmap
 
-### Roadmap
-
-1. **Core validator.** The `validate` command, JWT login, SOQL fixtures, schema checks, reports and exit codes, with a test suite.
-2. **Targeted CI triggers.** Run only the tests for endpoints changed in a pull request, with a ready-made GitHub Actions example.
-3. **Spec generator.** Generate OpenAPI documents from `@RestResource` Apex classes using a real Apex parser, so specs are reproducible and diffable.
-4. **Breaking-change detection.** Compare generated specs against committed ones and flag removed fields, type changes and newly required fields.
-5. **Unified log profiler.** Replace the `sf` + `apex-log-parser` + `visualize.js` chain with one integrated profiling command.
-6. **Optional scheduled monitoring.** Run read-only contract checks against sandboxes on a schedule and alert on drift.
-7. **Optional AI explanations.** A flag that explains drift and suggests fixes using a local or hosted model, off by default.
-8. **Distribution.** Publish to npm, and explore a listing in the Salesforce partner marketplace.
+1. **Core validator** ✓ — `validate` command, JWT login, SOQL fixtures, schema validation, reports, exit codes, test suite.
+2. **Interactive interface** ✓ — live pipeline, status footer, error inspector, ASCII mode and terminal cleanup.
+3. **Multiple contracts** — Accept a glob pattern or a list of contract files in one run.
+4. **Targeted CI triggers** — Run only the tests for endpoints changed in a pull request.
+5. **Spec generator** — Generate OpenAPI documents from `@RestResource` Apex classes.
+6. **Breaking-change detection** — Compare generated specs against committed ones.
+7. **Scheduled monitoring** — Run read-only contract checks on a schedule and alert on drift.

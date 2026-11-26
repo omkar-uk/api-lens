@@ -1,8 +1,11 @@
 {
   "name": "api-lens",
   "version": "0.1.0",
-  "description": "",
-  "main": "cli.js",
+  "description": "Validate live Salesforce Apex REST endpoints against their OpenAPI contracts.",
+  "main": "dist/cli.js",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "dev": "tsx watch src/cli.ts",
     "build": "tsc",
@@ -31,6 +34,8 @@
   "dependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
     "@types/node-fetch": "^2.6.13",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
     "jose": "^6.2.18",

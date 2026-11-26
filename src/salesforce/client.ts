@@ -2,12 +2,17 @@
  * salesforce/client.ts
  *
  * Handles Salesforce communication:
- * - Executes SOQL queries.
- * - Validates Salesforce API responses.
- * - Retrieves fixture values.
+ * - Executes SOQL queries and retrieves fixture values.
+ * - Fills path variables from fixture values.
+ * - Substitutes fixture values into request body templates.
+ * - Calls Apex REST endpoints with the correct method and body.
  */
 
 import { z } from 'zod';
+
+// ---------------------------------------------------------------------------
+// Zod schemas
+// ---------------------------------------------------------------------------
 
 const FixtureConfigSchema = z.object({
   soql: z.string().trim().min(1),
@@ -40,30 +45,65 @@ const SalesforceClientConfigSchema = z.object({
   }),
 });
 
+const ApexRestConfigSchema = z.object({
+  instanceUrl: z
+    .url()
+    .refine((url) => new URL(url).protocol === 'https:', 'Instance URL must use HTTPS'),
+  endpoint: z.string().startsWith('/'),
+  method: z.enum(['GET', 'PUT', 'POST', 'DELETE']),
+  accessToken: z.string().trim().min(1),
+  body: z.record(z.string(), z.unknown()).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
 export type FixtureConfig = z.infer<typeof FixtureConfigSchema>;
-
 export type SalesforceRecord = z.infer<typeof SalesforceRecordSchema>;
-
 export type QueryResult = z.infer<typeof QueryResultSchema>;
-
 export type SalesforceClientConfig = z.infer<typeof SalesforceClientConfigSchema>;
+export type ApexRestConfig = z.infer<typeof ApexRestConfigSchema>;
 
-// --------------------------------------------------
+export interface ApexRestResponse {
+  statusCode: number;
+  body: string;
+  responseTime: number;
+}
+
+// ---------------------------------------------------------------------------
+// NoTestDataError
+// ---------------------------------------------------------------------------
+
+export class NoTestDataError extends Error {
+  constructor(
+    public readonly varName: string,
+    public readonly soql: string
+  ) {
+    super(`No test data found for fixture '${varName}': SOQL query returned 0 records.`);
+    this.name = 'NoTestDataError';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Fixture Retrieval
-// --------------------------------------------------
+// ---------------------------------------------------------------------------
 
+/**
+ * Runs each SOQL query in `fixturesConfig`, extracts the specified field from the
+ * first returned record, and returns a map of fixture name → scalar value.
+ *
+ * @throws {NoTestDataError} if any SOQL query returns zero records.
+ * @throws {Error} for HTTP failures, invalid JSON, or missing/invalid fields.
+ */
 export async function fetchFixtures(
   fixturesConfig: Record<string, FixtureConfig>,
   clientConfig: SalesforceClientConfig
 ): Promise<Record<string, string>> {
-  // Validate client configuration.
   const config = SalesforceClientConfigSchema.parse(clientConfig);
-
-  // Validate fixture configuration.
   const fixtures = z.record(z.string(), FixtureConfigSchema).parse(fixturesConfig);
 
   const { accessToken, instanceUrl, apiVersion } = config;
-
   const baseUrl = new URL(instanceUrl);
 
   if (baseUrl.protocol !== 'https:') {
@@ -75,12 +115,9 @@ export async function fetchFixtures(
   for (const [varName, fixture] of Object.entries(fixtures)) {
     const { soql, field } = fixture;
 
-    // Build SOQL query URL.
     const url = new URL(`/services/data/v${apiVersion}/query`, baseUrl.origin);
-
     url.searchParams.set('q', soql);
 
-    // Execute SOQL query.
     const response = await fetch(url, {
       method: 'GET',
       headers: {
@@ -90,47 +127,37 @@ export async function fetchFixtures(
       signal: AbortSignal.timeout(30_000),
     });
 
-    // Handle Salesforce HTTP errors.
     if (!response.ok) {
       const errorBody = await response.text();
-
       throw new Error(
-        `SOQL query failed for fixture '${varName}'. ` + `HTTP ${response.status}: ${errorBody}`
+        `SOQL query failed for fixture '${varName}'. HTTP ${response.status}: ${errorBody}`
       );
     }
 
-    // Parse and validate Salesforce response.
     let queryResult: QueryResult;
-
     try {
       const responseBody: unknown = await response.json();
-
       queryResult = QueryResultSchema.parse(responseBody);
-    } catch (error) {
+    } catch (error: unknown) {
       if (error instanceof z.ZodError) {
         throw new Error(
           `Invalid Salesforce query response for fixture '${varName}': ` + z.prettifyError(error)
         );
       }
-
       throw new Error(`Salesforce returned invalid JSON for fixture '${varName}'.`);
     }
 
-    // Check whether Salesforce returned records.
     if (queryResult.totalSize === 0) {
       throw new NoTestDataError(varName, soql);
     }
 
     if (queryResult.records.length === 0) {
       throw new Error(
-        `Salesforce reported ${queryResult.totalSize} records ` +
-          `but returned no records for fixture '${varName}'.`
+        `Salesforce reported ${queryResult.totalSize} records but returned none for fixture '${varName}'.`
       );
     }
 
-    // Extract the requested field from the first record.
     const firstRecord = queryResult.records[0];
-
     if (!firstRecord) {
       throw new Error(`No records available for fixture '${varName}'.`);
     }
@@ -143,8 +170,6 @@ export async function fetchFixtures(
     }
 
     const value = firstRecord[field];
-
-    // Only scalar values are allowed as path parameters.
     if (
       value === null ||
       value === undefined ||
@@ -154,7 +179,6 @@ export async function fetchFixtures(
     }
 
     const stringValue = String(value);
-
     if (!stringValue.trim()) {
       throw new Error(`Field '${field}' returned an empty value for fixture '${varName}'.`);
     }
@@ -165,17 +189,118 @@ export async function fetchFixtures(
   return results;
 }
 
-// --------------------------------------------------
-// Custom Errors
-// --------------------------------------------------
+// ---------------------------------------------------------------------------
+// Path variable substitution
+// ---------------------------------------------------------------------------
 
-export class NoTestDataError extends Error {
-  constructor(
-    public readonly varName: string,
-    public readonly soql: string
-  ) {
-    super(`No test data found for fixture '${varName}': ` + `SOQL query returned 0 records.`);
+/**
+ * Replaces `{varName}` placeholders in an endpoint path with URL-encoded
+ * fixture values.
+ *
+ * @throws {Error} if any placeholder has no corresponding fixture value.
+ */
+export function fillPathVariables(endpoint: string, fixtures: Record<string, string>): string {
+  return endpoint.replace(/\{([^{}]+)\}/g, (_, variable: string) => {
+    const value = fixtures[variable];
+    if (value === undefined) {
+      throw new Error(`Missing fixture value for path parameter '${variable}'.`);
+    }
+    return encodeURIComponent(value);
+  });
+}
 
-    this.name = 'NoTestDataError';
+// ---------------------------------------------------------------------------
+// Request body fixture substitution
+// ---------------------------------------------------------------------------
+
+/**
+ * Recursively walks a plain-object body template, replacing any string values
+ * that match `{fixtureName}` patterns with the corresponding fixture value.
+ *
+ * Values not matching any placeholder are returned as-is.
+ * Non-string primitives and nested objects/arrays are handled recursively.
+ *
+ * @throws {Error} if a `{placeholder}` has no corresponding fixture value.
+ */
+export function fillBodyVariables(
+  body: Record<string, unknown>,
+  fixtures: Record<string, string>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(body).map(([key, value]) => [key, substituteValue(value, fixtures)])
+  );
+}
+
+function substituteValue(value: unknown, fixtures: Record<string, string>): unknown {
+  if (typeof value === 'string') {
+    return value.replace(/\{([^{}]+)\}/g, (_, variable: string) => {
+      const fixture = fixtures[variable];
+      if (fixture === undefined) {
+        throw new Error(`Missing fixture value for body placeholder '{${variable}}'.`);
+      }
+      return fixture;
+    });
   }
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) => substituteValue(item, fixtures));
+  }
+  if (value !== null && typeof value === 'object') {
+    return fillBodyVariables(value as Record<string, unknown>, fixtures);
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Apex REST endpoint call
+// ---------------------------------------------------------------------------
+
+/**
+ * Calls an Apex REST endpoint and returns the status code, response body text,
+ * and elapsed time in milliseconds.
+ *
+ * HTTP error responses (4xx, 5xx) are preserved and returned — they are not
+ * thrown as exceptions. Only network/timeout failures throw.
+ */
+export async function callApexRest(apexConfig: ApexRestConfig): Promise<ApexRestResponse> {
+  const config = ApexRestConfigSchema.parse(apexConfig);
+
+  const url = new URL(config.endpoint, config.instanceUrl);
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.accessToken}`,
+    Accept: 'application/json',
+  };
+
+  let requestBody: string | undefined;
+  if (config.body !== undefined) {
+    requestBody = JSON.stringify(config.body);
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const start = performance.now();
+
+  let rawResponse: Response;
+  try {
+    rawResponse = await fetch(url, {
+      method: config.method,
+      headers,
+      ...(requestBody !== undefined ? { body: requestBody } : {}),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error(`Request to ${url.toString()} timed out after 30 seconds.`);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Network error calling ${url.toString()}: ${message}`);
+  }
+
+  const responseTime = performance.now() - start;
+  const body = await rawResponse.text();
+
+  return {
+    statusCode: rawResponse.status,
+    body,
+    responseTime,
+  };
 }

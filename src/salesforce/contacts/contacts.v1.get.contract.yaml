@@ -1,0 +1,13 @@
+# contacts.v1.get.contract.yaml
+spec: src/salesforce/contacts/contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts/{contactId}
+method: GET
+
+fixtures:
+  contactId:
+    soql: >-
+      SELECT Id
+      FROM Contact
+      WHERE Id = '003ak00002QR101AAD'
+      LIMIT 1
+    field: Id

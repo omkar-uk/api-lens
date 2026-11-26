@@ -1,0 +1,22 @@
+# contacts.v1.contract.yaml
+spec: src/salesforce/contacts/contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts
+method: POST
+
+# The fixture fetches a real Contact ID from the target Salesforce org.
+# The {contactId} placeholder in the request body must be resolved before POST.
+fixtures:
+  contactId:
+    soql: >-
+      SELECT Id, FirstName, LastName, Email, Phone
+      FROM Contact
+      WHERE Id = '003ak00002QR101AAD'
+      LIMIT 1
+    field: Id
+
+body:
+  id: '{contactId}'
+  firstName: 'Arvind'
+  lastName: 'Sharma'
+  email: 'arvind.sharma@test.com'
+  phone: '9999999999'
