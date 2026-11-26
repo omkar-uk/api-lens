@@ -63,7 +63,9 @@ export function renderContractInfo(state: UiState, context: ViewContext): string
   lines.push(
     GUTTER +
       padEndVisible(theme.muted('Contract'), labelWidth) +
-      theme.secondary(truncateMiddleFor(context, sanitizeUntrusted(contract.contractFile), valueWidth))
+      theme.secondary(
+        truncateMiddleFor(context, sanitizeUntrusted(contract.contractFile), valueWidth)
+      )
   );
   lines.push(endpointLine(context, contract.method, contract.endpoint));
 

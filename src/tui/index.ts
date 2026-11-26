@@ -267,7 +267,12 @@ export class TuiPresenter implements ValidationPresenter {
   private render(force: boolean): void {
     if (this.fallbackMode || this.disposed || !this.session.isRenderable()) return;
     const lines = this.composeFrame(true, true);
-    this.renderer.render(lines, this.layout.width, force || !this.renderedOnce, this.theme.symbols.ellipsis);
+    this.renderer.render(
+      lines,
+      this.layout.width,
+      force || !this.renderedOnce,
+      this.theme.symbols.ellipsis
+    );
     this.renderedOnce = true;
   }
 

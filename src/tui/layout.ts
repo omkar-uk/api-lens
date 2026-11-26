@@ -85,11 +85,7 @@ export function fragments(
 }
 
 /** Truncate using the symbol set selected for this terminal. */
-export function truncateFor(
-  context: ViewContext,
-  text: string,
-  maxWidth = context.width
-): string {
+export function truncateFor(context: ViewContext, text: string, maxWidth = context.width): string {
   return truncate(text, maxWidth, context.theme.symbols.ellipsis);
 }
 

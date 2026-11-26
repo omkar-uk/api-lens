@@ -7,12 +7,7 @@
 
 import type { ValidationError } from '../report/index.js';
 import { isPrintable, type ParsedKey } from './keyboard.js';
-import {
-  sectionHeading,
-  truncateFor,
-  truncateMiddleFor,
-  type ViewContext,
-} from './layout.js';
+import { sectionHeading, truncateFor, truncateMiddleFor, type ViewContext } from './layout.js';
 import { padEndVisible, prettyFieldPath, sanitizeUntrusted, wrapText } from './text.js';
 
 export interface InspectorState {

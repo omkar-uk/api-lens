@@ -20,19 +20,54 @@ export class NoTestDataError extends Error {
 program
   .name('api-lens')
   .description('Validate live Salesforce Apex REST endpoints against OpenAPI specifications.')
-  .version('0.1.0');
+  .version('0.1.0')
+  .addHelpText(
+    'after',
+    `
+Examples:
+  $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml
+  $ api-lens validate src/salesforce/contacts/contacts.v1.get.contract.yaml --verbose
+  $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --json
+
+Exit codes:
+  0  All contract checks passed
+  1  Response failed OpenAPI schema validation
+  2  Tool error (invalid config, auth failure, missing test data, or network error)
+
+Run "api-lens <command> --help" for command-specific flags and environment variables.`
+  );
 
 program
   .command('validate')
   .description('Validate an Apex REST endpoint against its OpenAPI contract.')
   .argument('<contract-file>', 'Path to the contract YAML file')
-  .option('-v, --verbose', 'Enable detailed logging')
-  .option('--json', 'Output results in JSON format')
-  .option('--no-ui', 'Disable the interactive terminal interface')
-  .option('--no-animation', 'Disable spinner and reveal animations')
-  .option('--no-color', 'Disable ANSI colours')
-  .option('--ascii', 'Use ASCII symbols instead of Unicode')
-  .option('--inspect', 'Browse validation errors interactively after a failure')
+  .option('-v, --verbose', 'Enable detailed logging (default: false)')
+  .option('--json', 'Output results in JSON format (default: false)')
+  .option('--no-ui', 'Disable the interactive terminal interface (default: enabled on TTY)')
+  .option('--no-animation', 'Disable spinner and reveal animations (default: enabled on TTY)')
+  .option('--no-color', 'Disable ANSI colours (default: enabled on TTY)')
+  .option('--ascii', 'Use ASCII symbols instead of Unicode (default: auto-detected)')
+  .option('--inspect', 'Browse validation errors interactively after a failure (default: false)')
+  .addHelpText(
+    'after',
+    `
+Examples:
+  $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml
+  $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --verbose --no-ui
+  $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --json
+
+Required environment variables (or .env):
+  SF_CONSUMER_KEY   Connected / External Client App consumer key
+  SF_USERNAME       Salesforce integration username
+  SF_PRIVATE_KEY    RSA private key in PEM format
+  SF_API_VERSION    Salesforce REST API version (e.g. 61.0)
+  SF_LOGIN_URL      Optional login URL (default: https://test.salesforce.com)
+
+Exit codes:
+  0  All contract checks passed
+  1  Response failed OpenAPI schema validation
+  2  Tool error (invalid config, auth failure, missing test data, or network error)`
+  )
   .action(async (contractFile: string, options) => {
     try {
       const colorDisabled = options.color === false;

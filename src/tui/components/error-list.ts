@@ -4,12 +4,7 @@
 
 import type { ValidationError } from '../../report/index.js';
 import { GUTTER, sectionHeading, truncateMiddleFor, type ViewContext } from '../layout.js';
-import {
-  prettyFieldPath,
-  sanitizeUntrusted,
-  visibleWidth,
-  wrapText,
-} from '../text.js';
+import { prettyFieldPath, sanitizeUntrusted, visibleWidth, wrapText } from '../text.js';
 
 export interface ErrorListOptions {
   limit?: number;
