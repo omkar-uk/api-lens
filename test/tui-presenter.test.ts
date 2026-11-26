@@ -10,6 +10,7 @@ function presenter(
     rows?: number;
     animation?: boolean;
     inspect?: boolean;
+    verbose?: boolean;
     forceAscii?: boolean;
     onTerminate?: (signal: 'SIGINT' | 'SIGTERM') => void;
   } = {}
@@ -21,6 +22,7 @@ function presenter(
     env: { TERM: 'xterm-256color', LANG: 'en_US.UTF-8' },
     animation: options.animation ?? false,
     inspect: options.inspect ?? false,
+    ...(options.verbose !== undefined ? { verbose: options.verbose } : {}),
     ...(options.forceAscii ? { forceAscii: true } : {}),
     signalTarget: asSignalTarget(terminal.signals),
     ...(options.onTerminate ? { onTerminate: options.onTerminate } : {}),
@@ -287,5 +289,47 @@ describe('TuiPresenter inspection mode', () => {
     const text = stripAnsi(s.output());
     expect(text).toContain('VALIDATION ERRORS');
     expect(text).toContain('j/k move');
+  });
+});
+
+describe('TuiPresenter verbose mode', () => {
+  it('renders responseBody when verbose is true', async () => {
+    const s = presenter({ verbose: true });
+    emitRun(s.instance);
+    s.clearOutput();
+
+    await s.instance.finish({
+      kind: 'report',
+      contractFailure: false,
+      exitCode: 0,
+      report: VALID_REPORT,
+      responseBody: JSON.stringify({ success: true, id: '003XXX', data: { FirstName: 'Arvind' } }),
+    });
+    s.instance.dispose();
+
+    const text = stripAnsi(s.output());
+    expect(text).toContain('RESPONSE BODY');
+    expect(text).toContain('    "success": true');
+    expect(text).toContain('    "id": "003XXX"');
+    expect(text).toContain('      "FirstName": "Arvind"');
+  });
+
+  it('omits responseBody when verbose is false', async () => {
+    const s = presenter({ verbose: false });
+    emitRun(s.instance);
+    s.clearOutput();
+
+    await s.instance.finish({
+      kind: 'report',
+      contractFailure: false,
+      exitCode: 0,
+      report: VALID_REPORT,
+      responseBody: JSON.stringify({ success: true, id: '003XXX' }),
+    });
+    s.instance.dispose();
+
+    const text = stripAnsi(s.output());
+    expect(text).not.toContain('RESPONSE BODY');
+    expect(text).not.toContain('"id": "003XXX"');
   });
 });

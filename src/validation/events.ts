@@ -126,6 +126,8 @@ export type RunOutcome =
       report: ValidationReport;
       contractFailure: boolean;
       exitCode: number;
+      responseBody?: string;
+      requestBody?: Record<string, unknown>;
     }
   | {
       kind: 'error';

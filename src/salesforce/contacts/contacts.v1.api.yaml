@@ -25,43 +25,19 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ContactRequest'
-            example:
-              id: '003XXXXXXXXXXXX'
-              firstName: 'Arvind'
-              lastName: 'Sharma'
-              email: 'arvind.sharma@test.com'
-              phone: '9999999999'
       responses:
         '200':
           description: Request processed successfully.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    description: Indicates if the contact was created successfully
-                  message:
-                    type: string
-                    description: Human-readable status message
-                  id:
-                    type: string
-                    description: Salesforce Contact record ID
-                    pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
-                  data:
-                    type: null
-                    description: Reserved for future use; currently null
+                $ref: '#/components/schemas/ContactMutationResponse'
         '400':
-          description: Invalid request.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/BadRequest'
         '401':
-          description: Unauthorized.
+          $ref: '#/components/responses/Unauthorized'
         '500':
-          description: Internal server error.
+          $ref: '#/components/responses/ServerError'
 
     put:
       operationId: updateContact
@@ -73,53 +49,24 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ContactRequest'
-            example:
-              id: '003XXXXXXXXXXXX'
-              firstName: 'Arvind'
-              lastName: 'Sharma'
-              email: 'arvind.sharma@test.com'
-              phone: '9999999999'
       responses:
         '200':
           description: Contact updated successfully.
           content:
             application/json:
               schema:
-                type: object
-                required:
-                  - success
-                  - message
-                  - id
-                  - data
-                properties:
-                  success:
-                    type: boolean
-                    description: Indicates if the contact was updated successfully
-                  message:
-                    type: string
-                    description: Human-readable status message
-                  id:
-                    type: string
-                    description: Salesforce Contact record ID
-                    pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
-                  data:
-                    type: 'null'
-                    description: Reserved for future use; currently null
+                $ref: '#/components/schemas/ContactMutationResponse'
               example:
                 success: true
                 message: Contact updated successfully
                 id: '003XXXXXXXXXXXX'
                 data: null
         '400':
-          description: Invalid request.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/BadRequest'
         '401':
-          description: Unauthorized.
+          $ref: '#/components/responses/Unauthorized'
         '500':
-          description: Internal server error.
+          $ref: '#/components/responses/ServerError'
 
   /services/apexrest/contacts/{contactId}:
     get:
@@ -132,8 +79,7 @@ paths:
           required: true
           description: Salesforce Contact record ID.
           schema:
-            type: string
-            pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+            $ref: '#/components/schemas/SalesforceId'
       responses:
         '200':
           description: Contact retrieved successfully.
@@ -152,24 +98,40 @@ paths:
                   Email: arvind.sharma@test.com
                   Phone: '9999999999'
         '400':
-          description: Invalid request.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/BadRequest'
         '401':
-          description: Unauthorized.
+          $ref: '#/components/responses/Unauthorized'
         '404':
-          description: Contact not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/NotFound'
         '500':
-          description: Internal server error.
+          $ref: '#/components/responses/ServerError'
 
 components:
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized.
+    NotFound:
+      description: Contact not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: Internal server error.
+
   schemas:
+    SalesforceId:
+      type: string
+      description: Salesforce record ID (15 or 18 characters).
+      pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+      example: '003XXXXXXXXXXXX'
+
     ContactRequest:
       type: object
       additionalProperties: false
@@ -181,10 +143,7 @@ components:
         - phone
       properties:
         id:
-          type: string
-          description: Salesforce Contact record ID.
-          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
-          example: '003XXXXXXXXXXXX'
+          $ref: '#/components/schemas/SalesforceId'
         firstName:
           type: string
           minLength: 1
@@ -201,6 +160,28 @@ components:
           type: string
           example: '9999999999'
 
+    # Shared by POST and PUT. `data` is reserved and always null; the tool converts
+    # `nullable: true` with no `type` into a JSON Schema `null` type before validation.
+    ContactMutationResponse:
+      type: object
+      required:
+        - success
+        - message
+        - id
+        - data
+      properties:
+        success:
+          type: boolean
+          description: Indicates if the operation succeeded.
+        message:
+          type: string
+          description: Human-readable status message.
+        id:
+          $ref: '#/components/schemas/SalesforceId'
+        data:
+          nullable: true
+          description: Reserved for future use; currently null.
+
     ContactGetResponse:
       type: object
       additionalProperties: false
@@ -215,8 +196,7 @@ components:
         message:
           type: string
         id:
-          type: string
-          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+          $ref: '#/components/schemas/SalesforceId'
         data:
           $ref: '#/components/schemas/ContactRecord'
 
@@ -228,8 +208,7 @@ components:
         - LastName
       properties:
         Id:
-          type: string
-          pattern: '^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$'
+          $ref: '#/components/schemas/SalesforceId'
         FirstName:
           type: string
         LastName:

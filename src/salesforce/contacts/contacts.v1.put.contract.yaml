@@ -1,17 +1,13 @@
-# contacts.v1.put.contract.yaml
+# contacts.v1.put.contract.yaml (PUT)
 spec: src/salesforce/contacts/contacts.v1.api.yaml
 endpoint: /services/apexrest/contacts
 method: PUT
 
 # The fixture fetches a real Contact ID from the target Salesforce org.
-# The {contactId} placeholder in the request body must be resolved before PUT.
+# The {contactId} placeholder in the request body is replaced before the PUT.
 fixtures:
   contactId:
-    soql: >-
-      SELECT Id, FirstName, LastName, Email, Phone
-      FROM Contact
-      WHERE Id = '003ak00002QR101AAD'
-      LIMIT 1
+    soql: "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1"
     field: Id
 
 body:

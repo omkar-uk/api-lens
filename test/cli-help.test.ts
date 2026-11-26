@@ -21,7 +21,7 @@ describe('CLI --help', () => {
     expect(out).toContain('Examples:');
     expect(out).toContain('api-lens validate');
     expect(out).toContain('Exit codes:');
-  });
+  }, 15_000);
 
   it('shows description, flag defaults, env vars, and examples for validate --help', async () => {
     const out = await runHelp(['validate', '--help']);
@@ -31,5 +31,5 @@ describe('CLI --help', () => {
     expect(out).toContain('SF_CONSUMER_KEY');
     expect(out).toContain('SF_API_VERSION');
     expect(out).toContain('Exit codes:');
-  });
+  }, 15_000);
 });

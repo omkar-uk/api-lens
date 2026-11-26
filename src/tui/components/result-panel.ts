@@ -14,6 +14,7 @@ import {
   type ViewContext,
 } from '../layout.js';
 import { padEndVisible, sanitizeUntrusted, visibleWidth, wrapText } from '../text.js';
+import type { Theme } from '../theme.js';
 import { renderValidationErrors } from './error-list.js';
 
 function metric(
@@ -131,7 +132,97 @@ function renderReportOutcome(
     lines.push(`${GUTTER}${theme.muted('No validation details were produced.')}`);
   }
 
+  if (context.verbose) {
+    if (outcome.requestBody !== undefined) {
+      lines.push('');
+      lines.push(...renderBodySection(context, 'Request body', JSON.stringify(outcome.requestBody, null, 2)));
+    }
+    if (outcome.responseBody !== undefined) {
+      lines.push('');
+      lines.push(...renderResponseBodySection(context, outcome.responseBody));
+    }
+  }
+
   return lines;
+}
+
+function renderResponseBodySection(context: ViewContext, rawBody: string): string[] {
+  if (!rawBody.trim()) {
+    return [sectionHeading(context, 'Response body'), '', `${GUTTER}${context.theme.muted('(empty)')}`];
+  }
+  let formatted = rawBody;
+  try {
+    formatted = JSON.stringify(JSON.parse(rawBody), null, 2);
+  } catch {
+    // Keep raw text when the response is not JSON.
+  }
+  return renderBodySection(context, 'Response body', formatted);
+}
+
+function renderBodySection(context: ViewContext, title: string, text: string): string[] {
+  const { theme } = context;
+  const maxLineWidth = Math.max(12, context.width - GUTTER.length);
+  const safe = sanitizeUntrusted(text);
+  const wrapped = wrapPreservingIndent(safe, maxLineWidth);
+  const lines: string[] = [sectionHeading(context, title), ''];
+  for (const line of wrapped) {
+    lines.push(`${GUTTER}${styleBodyLine(line, theme)}`);
+  }
+  return lines;
+}
+
+function wrapPreservingIndent(text: string, maxWidth: number): string[] {
+  const result: string[] = [];
+  for (const rawLine of text.split('\n')) {
+    if (rawLine.length === 0) {
+      result.push('');
+      continue;
+    }
+    const match = /^( *)(.*)$/.exec(rawLine);
+    const indent = match?.[1] ?? '';
+    const content = match?.[2] ?? rawLine;
+    if (!content) {
+      result.push('');
+      continue;
+    }
+    const contentWidth = Math.max(12, maxWidth - indent.length);
+    const parts = wrapText(content, contentWidth);
+    for (const part of parts) {
+      result.push(`${indent}${part}`);
+    }
+  }
+  return result;
+}
+
+function styleBodyLine(line: string, theme: Theme): string {
+  const keyMatch = /^(\s*)("(?:[^"\\]|\\.)+")(\s*:\s*)(.*)$/.exec(line);
+  if (keyMatch) {
+    const [, indent = '', key = '', sep = ': ', value = ''] = keyMatch;
+    return `${indent}${theme.info(key)}${theme.muted(sep)}${styleJsonValue(value, theme)}`;
+  }
+  const trimmed = line.trim();
+  if (trimmed === '{' || trimmed === '}' || trimmed === '[' || trimmed === ']' || trimmed === '},' || trimmed === '],') {
+    return theme.muted(line);
+  }
+  return theme.secondary(line);
+}
+
+function styleJsonValue(value: string, theme: Theme): string {
+  const commaMatch = /^(.*?)(,?)$/.exec(value);
+  const core = commaMatch?.[1] ?? value;
+  const comma = commaMatch?.[2] ?? '';
+  const suffix = comma ? theme.muted(comma) : '';
+
+  if (core.startsWith('"') && core.endsWith('"')) {
+    return `${theme.primary(core)}${suffix}`;
+  }
+  if (core === 'true' || core === 'false' || core === 'null' || /^-?\d+(\.\d+)?$/.test(core)) {
+    return `${theme.warning(core)}${suffix}`;
+  }
+  if (core === '{' || core === '[' || core === '{}' || core === '[]') {
+    return `${theme.muted(core)}${suffix}`;
+  }
+  return `${theme.secondary(core)}${suffix}`;
 }
 
 function renderErrorOutcome(

@@ -502,5 +502,12 @@ async function executePipeline(
       ? ExitCode.CONTRACT_FAILURE
       : ExitCode.TOOL_ERROR;
 
-  return { kind: 'report', report, contractFailure: isContractFailure, exitCode };
+  return {
+    kind: 'report',
+    report,
+    contractFailure: isContractFailure,
+    exitCode,
+    responseBody,
+    ...(resolvedBody !== undefined ? { requestBody: resolvedBody } : {}),
+  };
 }
