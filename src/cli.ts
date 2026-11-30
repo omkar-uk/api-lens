@@ -279,7 +279,29 @@ const isMain =
     process.argv[1].endsWith('api-lens'));
 
 if (isMain) {
-  void program.parseAsync(process.argv);
+  void runCli();
+}
+
+/**
+ * Run the CLI as a process and exit once Commander has finished its work.
+ * Setting process.exitCode alone can leave CI waiting on unrelated referenced
+ * handles (for example, idle network or terminal handles) after the command
+ * itself has completed. Flush both output streams before exiting so reports
+ * and diagnostics are not truncated.
+ */
+async function runCli(): Promise<void> {
+  try {
+    await program.parseAsync(process.argv);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = ExitCode.TOOL_ERROR;
+  }
+
+  await Promise.all([
+    new Promise<void>((resolve) => process.stdout.write('', () => resolve())),
+    new Promise<void>((resolve) => process.stderr.write('', () => resolve())),
+  ]);
+  process.exit(process.exitCode ?? ExitCode.SUCCESS);
 }
 
 class QuietPresenter implements ValidationPresenter {
