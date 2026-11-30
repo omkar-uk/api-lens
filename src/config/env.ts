@@ -15,6 +15,14 @@ export function environmentLayer(env: NodeJS.ProcessEnv): Record<string, unknown
       ...(output['output'] as object | undefined),
       reportFile: env['API_LENS_REPORT_FILE'],
     };
+  if (
+    env['API_LENS_MARKDOWN_REPORT_FILE'] !== undefined &&
+    env['API_LENS_MARKDOWN_REPORT_FILE'] !== ''
+  )
+    output['output'] = {
+      ...(output['output'] as object | undefined),
+      markdownReportFile: env['API_LENS_MARKDOWN_REPORT_FILE'],
+    };
   if (env['API_LENS_VERBOSE'] !== undefined && env['API_LENS_VERBOSE'] !== '') {
     const value = env['API_LENS_VERBOSE'].toLowerCase();
     if (!['true', 'false', '1', '0', 'yes', 'no', 'on', 'off', ''].includes(value))

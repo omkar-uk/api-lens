@@ -162,7 +162,7 @@
         "format": {
           "default": "auto",
           "type": "string",
-          "enum": ["auto", "table", "json", "junit"]
+          "enum": ["auto", "table", "json", "junit", "markdown"]
         },
         "color": { "default": true, "type": "boolean" },
         "ascii": { "default": false, "type": "boolean" },
@@ -170,7 +170,8 @@
         "ui": { "default": true, "type": "boolean" },
         "inspect": { "default": false, "type": "boolean" },
         "verbose": { "default": false, "type": "boolean" },
-        "reportFile": { "type": "string" }
+        "reportFile": { "type": "string" },
+        "markdownReportFile": { "type": "string" }
       },
       "additionalProperties": false
     },
@@ -340,7 +341,7 @@
               "format": {
                 "default": "auto",
                 "type": "string",
-                "enum": ["auto", "table", "json", "junit"]
+                "enum": ["auto", "table", "json", "junit", "markdown"]
               },
               "color": { "default": true, "type": "boolean" },
               "ascii": { "default": false, "type": "boolean" },
@@ -348,7 +349,8 @@
               "ui": { "default": true, "type": "boolean" },
               "inspect": { "default": false, "type": "boolean" },
               "verbose": { "default": false, "type": "boolean" },
-              "reportFile": { "type": "string" }
+              "reportFile": { "type": "string" },
+              "markdownReportFile": { "type": "string" }
             },
             "additionalProperties": false
           },

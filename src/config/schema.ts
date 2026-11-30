@@ -95,18 +95,22 @@ export const SafetySchema = z.strictObject({
 
 /**
  * Output formatting configuration.
- * Controls the display format (auto/table/json/junit), color output, ASCII mode,
- * animation settings, UI visibility, inspection mode, verbosity, and report file path.
+ * Controls the display format (auto/table/json/junit/markdown), color output,
+ * ASCII mode, animation settings, UI visibility, inspection mode, verbosity,
+ * and optional report file path.
  */
 export const OutputSchema = z.strictObject({
-  format: z.enum(['auto', 'table', 'json', 'junit']).default('auto'),
+  format: z.enum(['auto', 'table', 'json', 'junit', 'markdown']).default('auto'),
   color: z.boolean().default(true),
   ascii: z.boolean().default(false),
   animation: z.boolean().default(true),
   ui: z.boolean().default(true),
   inspect: z.boolean().default(false),
   verbose: z.boolean().default(false),
+  /** Explicit report destination; when omitted Markdown reports get a unique timestamped name. */
   reportFile: z.string().optional(),
+  /** Optional Markdown export destination; takes precedence over the generated unique filename. */
+  markdownReportFile: z.string().optional(),
 });
 
 /**

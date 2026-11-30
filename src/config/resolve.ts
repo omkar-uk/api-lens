@@ -84,6 +84,8 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
   validated.contracts.root = resolve(root, validated.contracts.root);
   if (validated.output.reportFile !== undefined)
     validated.output.reportFile = resolve(root, validated.output.reportFile);
+  if (validated.output.markdownReportFile !== undefined)
+    validated.output.markdownReportFile = resolve(root, validated.output.markdownReportFile);
   const provenance: Record<string, string> = {};
   const mark = (value: unknown, prefix: string, base = ''): void => {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -115,6 +117,7 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     'output.format': 'API_LENS_FORMAT',
     'output.verbose': 'API_LENS_VERBOSE',
     'output.reportFile': 'API_LENS_REPORT_FILE',
+    'output.markdownReportFile': 'API_LENS_MARKDOWN_REPORT_FILE',
   };
   for (const [leaf, variable] of Object.entries(envSources)) {
     if (leafValue(input.env, leaf) !== undefined) provenance[leaf] = `env:${variable}`;

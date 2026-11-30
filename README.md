@@ -40,6 +40,7 @@ The OpenAPI file in your repository is the **single source of truth**. If the li
 | **Error inspector**               | Optionally browse and filter large AJV error collections interactively after a failure                            |
 | **CI-friendly exit codes**        | Returns `0` for a pass, `1` for a contract violation and `2` for a tool error                                     |
 | **JSON output**                   | Keeps stdout machine-readable for pipelines and other tools                                                       |
+| **Markdown report export**        | Writes an aggregated validation summary and details table as a Markdown file                                     |
 | **Terminal-aware fallbacks**      | Never draws an interactive UI in CI, pipes, dumb terminals or colourless environments                             |
 | **Secure, non-interactive login** | Authenticates with the OAuth JWT Bearer flow — no password or long-lived token stored                             |
 
@@ -384,14 +385,23 @@ SF_API_VERSION=61.0
 | `API_LENS_FORMAT`      | `output.format`                       |
 | `API_LENS_VERBOSE`     | `output.verbose`                      |
 | `API_LENS_REPORT_FILE` | `output.reportFile`                   |
+| `API_LENS_MARKDOWN_REPORT_FILE` | `output.markdownReportFile`     |
 
 Credential variables `SF_CONSUMER_KEY`, `SF_USERNAME`, and `SF_PRIVATE_KEY` remain environment-only. `NO_COLOR`, `CI`, `FORCE_COLOR`, and `API_LENS_ASCII` control terminal behavior.
 
 Config fields and defaults are defined by [`config.yaml`](./config.yaml) and [`api-lens.schema.json`](./api-lens.schema.json). Use `npm run schema` to regenerate the JSON Schema. `org.allowProduction` defaults to false and blocks production orgs. Write methods and extra response fields are disabled by default. Fixture queries must include `LIMIT` by default.
 
-The `org` section controls `loginUrl`, `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `root`, `include`, and `exclude`; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and thresholds.
+The `org` section controls `loginUrl`, `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `root`, `include`, and `exclude`; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`, `markdown`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and thresholds.
 
-CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured; JUnit reports are written as XML and other report files as JSON.
+CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured. JUnit reports are written as XML, Markdown reports as Markdown, and other report files as JSON. Set `output.markdownReportFile` to choose the Markdown export path and filename. When Markdown is selected without `markdownReportFile`, a unique filename such as `reports/api-lens-report_2026-11-30_12-30-45-123_v0.1.0_1234.md` is generated.
+
+Use a named profile to write a Markdown report to a stable, custom path:
+
+```bash
+node dist/cli.js validate --profile markdown
+```
+
+The included `markdown` profile writes `reports/api-lens-validation.md`; change its `output.markdownReportFile` value in `config.yaml` to customize the filename. In GitHub Actions, append the generated file to `$GITHUB_STEP_SUMMARY` to display it on the workflow run page, and upload it as an artifact if it should be downloadable.
 
 Exit codes: `0` pass or skip, `1` contract validation failure, `2` tool/config/auth/network error. The default status diagnostic is `Expected a 2xx status, got N`.
 

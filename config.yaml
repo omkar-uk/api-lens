@@ -39,3 +39,6 @@ profiles:
   ci:
     run: { failFast: true }
     output: { format: junit, reportFile: reports/junit.xml }
+  markdown:
+    run: { failFast: true }
+    output: { format: markdown, markdownReportFile: reports/api-lens-validation.md }

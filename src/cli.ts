@@ -14,6 +14,7 @@ import { discoverContracts } from './config/discover-contracts.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { renderJUnit } from './report/junit.js';
+import { renderMarkdown } from './report/markdown.js';
 import type { RunOutcome } from './validation/events.js';
 import type { ValidationPresenter } from './validation/presenter.js';
 import { ConsolePresenter } from './validation/presenter.js';
@@ -21,6 +22,7 @@ import { ConsolePresenter } from './validation/presenter.js';
 export { ExitCode } from './constants.js';
 
 const program = new Command();
+const API_LENS_VERSION = '0.1.0';
 
 const configCommand = program.command('config').description('Inspect and validate configuration.');
 configCommand
@@ -71,7 +73,7 @@ export class NoTestDataError extends Error {
 program
   .name('api-lens')
   .description('Validate live Salesforce Apex REST endpoints against OpenAPI specifications.')
-  .version('0.1.0')
+  .version(API_LENS_VERSION)
   .addHelpText(
     'after',
     `
@@ -94,7 +96,7 @@ program
   .argument('[contract-files...]', 'Contract files (defaults to configured discovery patterns)')
   .option('--config <path>', 'Configuration file')
   .option('--profile <name>', 'Configuration profile')
-  .option('--format <format>', 'Output format (auto, table, json, junit)')
+  .option('--format <format>', 'Output format (auto, table, json, junit, markdown)')
   .option('-v, --verbose', 'Enable detailed logging (default: false)')
   .option('--json', 'Output results in JSON format (default: false)')
   .option('--no-ui', 'Disable the interactive terminal interface (default: enabled on TTY)')
@@ -232,14 +234,22 @@ Exit codes:
             console.log(
               `${file}: min ${Math.min(...values).toFixed(2)} ms, avg ${(values.reduce((a, b) => a + b, 0) / values.length).toFixed(2)} ms, max ${Math.max(...values).toFixed(2)} ms`
             );
-      if (settings.output.reportFile) {
-        await mkdir(dirname(settings.output.reportFile), { recursive: true });
+      const reportFile =
+        settings.output.format === 'markdown'
+          ? (settings.output.markdownReportFile ?? defaultMarkdownReportFile(API_LENS_VERSION))
+          : settings.output.reportFile;
+      if (reportFile) {
+        await mkdir(dirname(reportFile), { recursive: true });
         await writeFile(
-          settings.output.reportFile,
+          reportFile,
           settings.output.format === 'junit'
             ? renderJUnit(outcomes)
-            : JSON.stringify(outcomes, null, 2)
+            : settings.output.format === 'markdown'
+              ? renderMarkdown(outcomes, { generatedAt: new Date(), version: API_LENS_VERSION })
+              : JSON.stringify(outcomes, null, 2)
         );
+        if (settings.output.format === 'markdown')
+          console.log(`Markdown report written to ${reportFile}`);
       }
       if (machineStdout)
         console.log(
@@ -270,6 +280,19 @@ Exit codes:
       process.exitCode = ExitCode.TOOL_ERROR;
     }
   });
+
+function defaultMarkdownReportFile(version: string): string {
+  const timestamp = new Date()
+    .toISOString()
+    .replace(/[:.]/g, '-')
+    .replace('T', '_')
+    .replace('Z', '');
+  return resolve(
+    process.cwd(),
+    'reports',
+    `api-lens-report_${timestamp}_v${version}_${process.pid}.md`
+  );
+}
 
 // Only parse argv when this file is the entry point (not when imported in tests)
 const isMain =

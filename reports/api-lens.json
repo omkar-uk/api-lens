@@ -1,0 +1,20 @@
+[
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.get.contract.yaml",
+    "outcome": {
+      "kind": "report",
+      "report": {
+        "spec_endpoint": "/services/apexrest/contacts/{contactId}",
+        "endpoint_method": "GET",
+        "response_code": 200,
+        "response_time": 508.27135699999985,
+        "isValid": true,
+        "errors": [],
+        "warnings": []
+      },
+      "contractFailure": false,
+      "exitCode": 0,
+      "responseBody": "{\"success\":true,\"message\":\"Contact retrieved successfully\",\"id\":\"003ak00002QR101AAD\",\"data\":{\"attributes\":{\"type\":\"Contact\",\"url\":\"/services/data/v68.0/sobjects/Contact/003ak00002QR101AAD\"},\"Id\":\"003ak00002QR101AAD\",\"FirstName\":\"Arvind\",\"LastName\":\"Sharma\",\"Email\":\"[redacted]\",\"Phone\":\"[redacted]\"}}"
+    }
+  }
+]
