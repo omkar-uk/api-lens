@@ -73,6 +73,8 @@ export class ConsolePresenter implements ValidationPresenter {
   finish(outcome: RunOutcome): void {
     if (outcome.kind === 'report') {
       printReport(outcome.report, this.options);
+    } else if (outcome.kind === 'skipped') {
+      console.log(`SKIPPED: ${outcome.reason}`);
     }
   }
 

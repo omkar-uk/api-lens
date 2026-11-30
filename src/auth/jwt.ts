@@ -118,6 +118,9 @@ async function exchangeJwtForToken(
     consumerKey: string;
     username: string;
     loginUrl?: string | undefined;
+    timeoutMs?: number;
+    retries?: number;
+    onRetry?: (attempt: number) => void;
   }
 ): Promise<AuthCredentials> {
   const tokenUrl = options.loginUrl
@@ -131,11 +134,24 @@ async function exchangeJwtForToken(
   });
 
   // Use built-in fetch (Node 18+) to POST
-  const response = await fetch(tokenUrl, {
-    method: 'POST',
-    body: formData,
-    // No Authorization header needed — the JWT is sent as the "assertion"
-  });
+  let response: Response;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch(tokenUrl, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+      });
+      break;
+    } catch (error) {
+      if (attempt >= (options.retries ?? 0))
+        throw new Error(
+          `Salesforce token request failed after ${options.timeoutMs ?? 30_000} ms: ${error instanceof Error ? error.message : String(error)}`
+        );
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** attempt, 2000)));
+      options.onRetry?.(attempt + 1);
+    }
+  }
 
   if (!response.ok) {
     // Salesforce returns specific error codes; surface them clearly
@@ -184,7 +200,12 @@ async function exchangeJwtForToken(
  * @throws {Error} If authentication fails at any step — validateCommand catches this
  *                 and exits with code 2
  */
-export async function getAuthCredentials(options: AuthOptions): Promise<AuthCredentials> {
+export async function getAuthCredentials(
+  options: AuthOptions,
+  timeoutMs = 30_000,
+  retries = 0,
+  onRetry?: (attempt: number) => void
+): Promise<AuthCredentials> {
   // Step 1: Build the signed JWT
   const signedJwt = await buildJwtPayload(options);
 
@@ -193,6 +214,9 @@ export async function getAuthCredentials(options: AuthOptions): Promise<AuthCred
     consumerKey: options.consumerKey,
     username: options.username,
     loginUrl: options.loginUrl,
+    timeoutMs,
+    retries,
+    ...(onRetry ? { onRetry } : {}),
   });
 
   // Step 3: Return credentials to caller
@@ -215,7 +239,7 @@ export async function getAuthCredentials(options: AuthOptions): Promise<AuthCred
  * @returns Parsed AuthOptions ready to pass to getAuthCredentials
  * @throws {Error} If required env vars are missing — clear error message
  */
-export function loadAuthOptionsFromEnv(): AuthOptions {
+export function loadAuthOptionsFromEnv(loginUrl = 'https://test.salesforce.com'): AuthOptions {
   // Required: these MUST be set
   const consumerKey = process.env.SF_CONSUMER_KEY;
   const username = process.env.SF_USERNAME;
@@ -226,8 +250,6 @@ export function loadAuthOptionsFromEnv(): AuthOptions {
   if (!privateKey) throw new Error('Missing required env var: SF_PRIVATE_KEY');
 
   // Optional: with defaults (sandbox is the safe default)
-  const loginUrl = process.env.SF_LOGIN_URL || 'https://test.salesforce.com';
-
   return {
     consumerKey,
     username,

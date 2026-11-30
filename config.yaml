@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./api-lens.schema.json
+schemaVersion: 1
+
+org:
+  loginUrl: https://test.salesforce.com
+  apiVersion: '61.0'
+  allowProduction: false
+
+contracts:
+  include: ['src/**/*.contract.yaml']
+
+run:
+  failFast: false
+  retries: 1
+
+validation:
+  expectedStatus: 2xx
+  allowExtraFields: false
+  checkRequestBody: true
+  circularRefs: warn
+
+thresholds:
+  responseTimeMs: { warn: 1000, fail: 3000 }
+
+fixtures:
+  onEmpty: error
+
+safety:
+  allowWriteMethods: true # your POST and PUT contracts need this
+  redact: [email, phone]
+
+output:
+  format: auto
+  reportFile: reports/api-lens.json
+
+failOn: [schema, status, threshold]
+
+profiles:
+  ci:
+    run: { failFast: true }
+    output: { format: junit, reportFile: reports/junit.xml }

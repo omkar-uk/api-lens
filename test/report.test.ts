@@ -20,6 +20,7 @@ const VALID_REPORT: ValidationReport = {
   response_time: 142.5,
   isValid: true,
   errors: [],
+  warnings: [],
 };
 
 const INVALID_REPORT: ValidationReport = {
@@ -31,16 +32,19 @@ const INVALID_REPORT: ValidationReport = {
   errors: [
     {
       field: 'name',
+      category: 'schema',
       message: "must have required property 'name'",
       rule: 'required',
     },
     {
       field: 'age',
+      category: 'schema',
       message: 'must be number',
       rule: 'type',
       expected: 'number',
     },
   ],
+  warnings: [],
 };
 
 describe('printReport', () => {

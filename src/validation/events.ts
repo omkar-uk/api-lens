@@ -13,6 +13,11 @@
  */
 
 import type { ValidationReport } from '../report/index.js';
+import type { ValidationPhase } from '../config/types.js';
+import type { ContractLoadedEvent, PhaseEvent } from '../pipeline/events.js';
+
+export type { ContractSummary } from '../pipeline/events.js';
+export type { ValidationPhase } from '../config/types.js';
 
 /**
  * Stable identifiers for each step of the pipeline.
@@ -20,17 +25,6 @@ import type { ValidationReport } from '../report/index.js';
  * These are ordered in `PIPELINE_PHASES`; the order matches the real execution
  * order in `commands/validate.ts`.
  */
-export type ValidationPhase =
-  | 'contract'
-  | 'contract-validation'
-  | 'spec'
-  | 'route'
-  | 'authentication'
-  | 'fixtures'
-  | 'variables'
-  | 'request'
-  | 'response-validation'
-  | 'report';
 
 export interface PhaseDefinition {
   readonly id: ValidationPhase;
@@ -56,44 +50,13 @@ export const PHASE_BY_ID: Readonly<Record<ValidationPhase, PhaseDefinition>> = O
   PIPELINE_PHASES.map((phase) => [phase.id, phase])
 ) as Record<ValidationPhase, PhaseDefinition>;
 
-/** Summary of the contract that the UI can display. Never contains secrets. */
-export interface ContractSummary {
-  contractFile: string;
-  specFile: string;
-  endpoint: string;
-  method: string;
-  fixtureCount: number;
-  hasBody: boolean;
-}
-
 export type ValidationEvent =
   | {
       type: 'run:start';
       contractFile: string;
     }
-  | {
-      type: 'contract:loaded';
-      contract: ContractSummary;
-    }
-  | {
-      type: 'phase:start';
-      phase: ValidationPhase;
-      detail?: string[];
-    }
-  | {
-      type: 'phase:success';
-      phase: ValidationPhase;
-      /** Milliseconds. Optional because not every consumer measures time. */
-      duration?: number;
-      detail?: string[];
-    }
-  | {
-      type: 'phase:failure';
-      phase: ValidationPhase;
-      error: string;
-      duration?: number;
-      detail?: string[];
-    }
+  | ContractLoadedEvent
+  | PhaseEvent<ValidationPhase>
   | {
       type: 'phase:skip';
       phase: ValidationPhase;
@@ -121,6 +84,7 @@ export type ValidationEventSink = (event: ValidationEvent) => void;
  * uses it to distinguish a contract violation (1) from a tool error (2).
  */
 export type RunOutcome =
+  | { kind: 'skipped'; reason: string; exitCode: number }
   | {
       kind: 'report';
       report: ValidationReport;

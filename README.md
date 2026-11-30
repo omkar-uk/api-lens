@@ -373,6 +373,28 @@ SF_API_VERSION=61.0
 
 ---
 
+## Configuration
+
+`api-lens` reads `api-lens.config.yaml`, `.yml`, or `.json`, then `config.yaml` in the current directory. Named files are searched upward to the repository root. Pass `--config <path>` or `API_LENS_CONFIG` to select a file. `--profile <name>` / `API_LENS_PROFILE` overlays a named profile. Precedence is schema defaults, file, profile, environment, then CLI flags. Run `api-lens config show` to inspect effective settings and `api-lens config validate [path]` to validate a config.
+
+| Environment variable   | Setting                               |
+| ---------------------- | ------------------------------------- |
+| `SF_LOGIN_URL`         | `org.loginUrl`                        |
+| `SF_API_VERSION`       | `org.apiVersion` (defaults to `61.0`) |
+| `API_LENS_FORMAT`      | `output.format`                       |
+| `API_LENS_VERBOSE`     | `output.verbose`                      |
+| `API_LENS_REPORT_FILE` | `output.reportFile`                   |
+
+Credential variables `SF_CONSUMER_KEY`, `SF_USERNAME`, and `SF_PRIVATE_KEY` remain environment-only. `NO_COLOR`, `CI`, `FORCE_COLOR`, and `API_LENS_ASCII` control terminal behavior.
+
+Config fields and defaults are defined by [`config.yaml`](./config.yaml) and [`api-lens.schema.json`](./api-lens.schema.json). Use `npm run schema` to regenerate the JSON Schema. `org.allowProduction` defaults to false and blocks production orgs. Write methods and extra response fields are disabled by default. Fixture queries must include `LIMIT` by default.
+
+The `org` section controls `loginUrl`, `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `root`, `include`, and `exclude`; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and thresholds.
+
+CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured; JUnit reports are written as XML and other report files as JSON.
+
+Exit codes: `0` pass or skip, `1` contract validation failure, `2` tool/config/auth/network error. The default status diagnostic is `Expected a 2xx status, got N`.
+
 ## Defining a contract
 
 Create a contract YAML file next to the OpenAPI spec. The contract describes what to call and how to get test data.
@@ -578,7 +600,7 @@ The engine, authentication, HTTP, OpenAPI loading, AJV validation and fixture ha
 ## Design notes
 
 - **Presentation is replaceable.** Validation emits events; presenters render them. Rendering failures cannot abort validation or change the result.
-- **Read-only by default.** Validation calls the endpoint but does not write to any file or database. Use a sandbox, not production.
+- **Write methods are gated.** POST, PUT, and DELETE contracts are refused unless `safety.allowWriteMethods: true`; production and Developer Edition orgs are refused unless `org.allowProduction: true`.
 - **No stored secrets.** A fresh access token is requested on every run and never written to disk. Keys stay in your secret store.
 - **Untrusted text is sanitised.** API messages and AJV strings have control characters stripped before display; diagnostics redact common token and credential patterns.
 - **OpenAPI 3.0.** The validator normalises `nullable` and uses AJV with `strict: false`.
@@ -593,7 +615,6 @@ The engine, authentication, HTTP, OpenAPI loading, AJV validation and fixture ha
 
 - Only `application/json` response bodies are validated. Other content types (XML, plain text) are treated as valid when the spec does not require JSON.
 - Only the first SOQL record is used for each fixture. Pagination is not supported.
-- Multiple contract files cannot be validated in a single command invocation yet.
 - The error inspector is terminal-only and keyboard-only; it is unavailable with `--no-ui`, `--json`, or non-TTY streams.
 - `NO_COLOR` and `--no-color` disable the interactive interface as well as colour, matching the safe non-interactive rule.
 - The interface does not use mouse input, alternate-screen panes, or a persistent history view.
@@ -606,8 +627,7 @@ The engine, authentication, HTTP, OpenAPI loading, AJV validation and fixture ha
 
 1. **Core validator** ✓ — `validate` command, JWT login, SOQL fixtures, schema validation, reports, exit codes, test suite.
 2. **Interactive interface** ✓ — live pipeline, status footer, error inspector, ASCII mode and terminal cleanup.
-3. **Multiple contracts** — Accept a glob pattern or a list of contract files in one run.
-4. **Targeted CI triggers** — Run only the tests for endpoints changed in a pull request.
-5. **Spec generator** — Generate OpenAPI documents from `@RestResource` Apex classes.
-6. **Breaking-change detection** — Compare generated specs against committed ones.
-7. **Scheduled monitoring** — Run read-only contract checks on a schedule and alert on drift.
+3. **Targeted CI triggers** — Run only the tests for endpoints changed in a pull request.
+4. **Spec generator** — Generate OpenAPI documents from `@RestResource` Apex classes.
+5. **Breaking-change detection** — Compare generated specs against committed ones.
+6. **Scheduled monitoring** — Run contract checks on a schedule and alert on drift.

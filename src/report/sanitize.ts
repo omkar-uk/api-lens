@@ -22,6 +22,39 @@ export function redactSecrets(text: string): string {
     .replace(SECRET_ASSIGNMENT, '$1$2$3[redacted]$3');
 }
 
+export function redactFields(value: unknown, keys: readonly string[]): unknown {
+  const names = new Set(keys.map((key) => key.toLowerCase()));
+  const walk = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(walk);
+    if (item !== null && typeof item === 'object') {
+      return Object.fromEntries(
+        Object.entries(item).map(([key, child]) => [
+          key,
+          names.has(key.toLowerCase()) ? '[redacted]' : walk(child),
+        ])
+      );
+    }
+    return item;
+  };
+  return walk(value);
+}
+
+export function redactValidationActual<T extends { field: string; actual?: string }>(
+  errors: T[],
+  keys: readonly string[]
+): T[] {
+  const names = new Set(keys.map((key) => key.toLowerCase()));
+  return errors.map((error) => {
+    const leaf = error.field
+      .split(/\s*->\s*/)
+      .at(-1)
+      ?.toLowerCase();
+    return leaf && names.has(leaf) && error.actual !== undefined
+      ? { ...error, actual: '[redacted]' }
+      : error;
+  });
+}
+
 /** Strip terminal control sequences and credentials from untrusted text. */
 export function safeDiagnostic(text: string): string {
   // eslint-disable-next-line no-control-regex

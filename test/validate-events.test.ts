@@ -14,12 +14,21 @@ vi.mock('../src/salesforce/client.js', async (importOriginal) => {
   return { ...actual, fetchFixtures: vi.fn(), callApexRest: vi.fn() };
 });
 
-import { validateCommand } from '../src/commands/validate.js';
+import { validateCommand as runValidateCommand } from '../src/commands/validate.js';
+import { ConfigSchema } from '../src/config/schema.js';
 import { loadYaml } from '../src/config/yaml-loader.js';
 import { loadOpenAPISpec } from '../src/spec/loader.js';
 import { getAuthCredentials, loadAuthOptionsFromEnv } from '../src/auth/jwt.js';
 import { fetchFixtures, callApexRest } from '../src/salesforce/client.js';
 import { ExitCode } from '../src/constants.js';
+
+const TEST_CONFIG = ConfigSchema.parse({
+  schemaVersion: 1,
+  org: { allowProduction: true },
+  safety: { allowWriteMethods: true },
+});
+const validateCommand = (file: string, options: Parameters<typeof runValidateCommand>[1]) =>
+  runValidateCommand(file, { ...options, config: TEST_CONFIG });
 
 const SPEC: OpenAPI.Document = {
   openapi: '3.0.3',

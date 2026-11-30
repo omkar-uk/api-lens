@@ -45,13 +45,22 @@ vi.mock('../src/salesforce/client.js', async (importOriginal) => {
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
 
-import { validateCommand } from '../src/commands/validate.js';
+import { validateCommand as runValidateCommand } from '../src/commands/validate.js';
+import { ConfigSchema } from '../src/config/schema.js';
 import { loadYaml } from '../src/config/yaml-loader.js';
 import { loadOpenAPISpec } from '../src/spec/loader.js';
 import { loadAuthOptionsFromEnv, getAuthCredentials } from '../src/auth/jwt.js';
 import { fetchFixtures, callApexRest, NoTestDataError } from '../src/salesforce/client.js';
 import { ExitCode } from '../src/constants.js';
 import type { OpenAPI } from 'openapi-types';
+
+const TEST_CONFIG = ConfigSchema.parse({
+  schemaVersion: 1,
+  org: { allowProduction: true },
+  safety: { allowWriteMethods: true },
+});
+const validateCommand = (file: string, options: Parameters<typeof runValidateCommand>[1]) =>
+  runValidateCommand(file, { ...options, config: TEST_CONFIG });
 
 // ---------------------------------------------------------------------------
 // Test spec fixture
@@ -209,7 +218,8 @@ describe('validateCommand', () => {
     expect(vi.mocked(callApexRest)).toHaveBeenCalledWith(
       expect.objectContaining({
         body: expect.objectContaining({ id: '003REAL' }),
-      })
+      }),
+      expect.any(Function)
     );
   });
 
@@ -276,13 +286,15 @@ describe('validateCommand', () => {
     errorSpy.mockRestore();
   });
 
-  it('sets exit code 2 when SF_API_VERSION env var is missing', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  it('defaults SF_API_VERSION to 61.0 when the environment override is missing', async () => {
     delete process.env['SF_API_VERSION'];
 
     await validateCommand('contract.yaml', {});
-    expect(process.exitCode).toBe(ExitCode.TOOL_ERROR);
-    errorSpy.mockRestore();
+    expect(vi.mocked(fetchFixtures)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ apiVersion: '61.0' }),
+      expect.any(Function)
+    );
   });
 
   it('sets exit code 2 when SOQL returns no records (NoTestDataError)', async () => {

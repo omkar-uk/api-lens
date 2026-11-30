@@ -43,6 +43,8 @@ const SalesforceClientConfigSchema = z.object({
   apiVersion: z.string().regex(/^\d+\.\d+$/, {
     message: 'API version must follow the format XX.X',
   }),
+  timeoutMs: z.number().int().positive().default(30_000),
+  retries: z.number().int().min(0).max(5).default(0),
 });
 
 const ApexRestConfigSchema = z.object({
@@ -53,6 +55,8 @@ const ApexRestConfigSchema = z.object({
   method: z.enum(['GET', 'PUT', 'POST', 'DELETE']),
   accessToken: z.string().trim().min(1),
   body: z.record(z.string(), z.unknown()).optional(),
+  timeoutMs: z.number().int().positive().default(30_000),
+  retries: z.number().int().min(0).max(5).default(0),
 });
 
 // ---------------------------------------------------------------------------
@@ -98,12 +102,13 @@ export class NoTestDataError extends Error {
  */
 export async function fetchFixtures(
   fixturesConfig: Record<string, FixtureConfig>,
-  clientConfig: SalesforceClientConfig
+  clientConfig: SalesforceClientConfig,
+  onRetry?: (attempt: number) => void
 ): Promise<Record<string, string>> {
   const config = SalesforceClientConfigSchema.parse(clientConfig);
   const fixtures = z.record(z.string(), FixtureConfigSchema).parse(fixturesConfig);
 
-  const { accessToken, instanceUrl, apiVersion } = config;
+  const { accessToken, instanceUrl, apiVersion, timeoutMs } = config;
   const baseUrl = new URL(instanceUrl);
 
   if (baseUrl.protocol !== 'https:') {
@@ -118,14 +123,16 @@ export async function fetchFixtures(
     const url = new URL(`/services/data/v${apiVersion}/query`, baseUrl.origin);
     url.searchParams.set('q', soql);
 
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(30_000),
-    });
+    const response = await retryNetwork(
+      () =>
+        fetch(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      config.retries,
+      onRetry
+    );
 
     if (!response.ok) {
       const errorBody = await response.text();
@@ -261,7 +268,10 @@ function substituteValue(value: unknown, fixtures: Record<string, string>): unkn
  * HTTP error responses (4xx, 5xx) are preserved and returned — they are not
  * thrown as exceptions. Only network/timeout failures throw.
  */
-export async function callApexRest(apexConfig: ApexRestConfig): Promise<ApexRestResponse> {
+export async function callApexRest(
+  apexConfig: ApexRestConfig,
+  onRetry?: (attempt: number) => void
+): Promise<ApexRestResponse> {
   const config = ApexRestConfigSchema.parse(apexConfig);
 
   const url = new URL(config.endpoint, config.instanceUrl);
@@ -281,15 +291,20 @@ export async function callApexRest(apexConfig: ApexRestConfig): Promise<ApexRest
 
   let rawResponse: Response;
   try {
-    rawResponse = await fetch(url, {
-      method: config.method,
-      headers,
-      ...(requestBody !== undefined ? { body: requestBody } : {}),
-      signal: AbortSignal.timeout(30_000),
-    });
+    rawResponse = await retryNetwork(
+      () =>
+        fetch(url, {
+          method: config.method,
+          headers,
+          ...(requestBody !== undefined ? { body: requestBody } : {}),
+          signal: AbortSignal.timeout(config.timeoutMs),
+        }),
+      config.method === 'GET' ? config.retries : 0,
+      onRetry
+    );
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw new Error(`Request to ${url.toString()} timed out after 30 seconds.`);
+      throw new Error(`Request to ${url.toString()} timed out after ${config.timeoutMs} ms.`);
     }
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Network error calling ${url.toString()}: ${message}`);
@@ -303,4 +318,20 @@ export async function callApexRest(apexConfig: ApexRestConfig): Promise<ApexRest
     body,
     responseTime,
   };
+}
+
+async function retryNetwork<T>(
+  request: () => Promise<T>,
+  retries: number,
+  onRetry?: (attempt: number) => void
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (attempt >= retries) throw error;
+      onRetry?.(attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** attempt, 2000)));
+    }
+  }
 }

@@ -131,11 +131,18 @@ function renderReportOutcome(
     lines.push('');
     lines.push(`${GUTTER}${theme.muted('No validation details were produced.')}`);
   }
+  if (report.warnings && report.warnings.length > 0) {
+    lines.push('');
+    lines.push(`${GUTTER}${theme.warning(`${report.warnings.length} warning(s)`)}`);
+    lines.push(...renderValidationErrors(report.warnings, context));
+  }
 
   if (context.verbose) {
     if (outcome.requestBody !== undefined) {
       lines.push('');
-      lines.push(...renderBodySection(context, 'Request body', JSON.stringify(outcome.requestBody, null, 2)));
+      lines.push(
+        ...renderBodySection(context, 'Request body', JSON.stringify(outcome.requestBody, null, 2))
+      );
     }
     if (outcome.responseBody !== undefined) {
       lines.push('');
@@ -148,7 +155,11 @@ function renderReportOutcome(
 
 function renderResponseBodySection(context: ViewContext, rawBody: string): string[] {
   if (!rawBody.trim()) {
-    return [sectionHeading(context, 'Response body'), '', `${GUTTER}${context.theme.muted('(empty)')}`];
+    return [
+      sectionHeading(context, 'Response body'),
+      '',
+      `${GUTTER}${context.theme.muted('(empty)')}`,
+    ];
   }
   let formatted = rawBody;
   try {
@@ -201,7 +212,14 @@ function styleBodyLine(line: string, theme: Theme): string {
     return `${indent}${theme.info(key)}${theme.muted(sep)}${styleJsonValue(value, theme)}`;
   }
   const trimmed = line.trim();
-  if (trimmed === '{' || trimmed === '}' || trimmed === '[' || trimmed === ']' || trimmed === '},' || trimmed === '],') {
+  if (
+    trimmed === '{' ||
+    trimmed === '}' ||
+    trimmed === '[' ||
+    trimmed === ']' ||
+    trimmed === '},' ||
+    trimmed === '],'
+  ) {
     return theme.muted(line);
   }
   return theme.secondary(line);
@@ -264,6 +282,8 @@ function renderErrorOutcome(
 
 export function renderResultPanel(outcome: RunOutcome, context: ViewContext): string[] {
   if (outcome.kind === 'report') return renderReportOutcome(outcome, context);
+  if (outcome.kind === 'skipped')
+    return [`${GUTTER}${context.theme.muted(`SKIPPED: ${outcome.reason}`)}`];
   return renderErrorOutcome(outcome, context);
 }
 

@@ -152,6 +152,7 @@ describe('final state', () => {
         response_time: 1,
         isValid: true,
         errors: [],
+        warnings: [],
       },
     });
     expect(state.status).toBe('completed');

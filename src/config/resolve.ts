@@ -1,0 +1,155 @@
+import { resolve, dirname } from 'node:path';
+import { loadYaml } from './yaml-loader.js';
+import { z } from 'zod';
+
+export interface ResolvedConfig {
+  [key: string]: unknown;
+  configPath?: string;
+  activeProfile?: string;
+  provenance: Record<string, string>;
+}
+interface Input {
+  cwd: string;
+  path?: string;
+  flags: Record<string, unknown>;
+  env: Record<string, unknown>;
+  schema: { parse(value: unknown): unknown };
+  merge: <T>(base: T, override: unknown) => T;
+  profile?: string;
+}
+
+export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig> {
+  let file: Record<string, unknown> = {};
+  if (input.path) file = await loadYaml<Record<string, unknown>>(input.path);
+  const parsed = parseConfig(input.schema, input.path, input.path ? file : { schemaVersion: 1 });
+  const profiles = file['profiles'] as Record<string, unknown> | undefined;
+  const profileName =
+    input.profile ??
+    (typeof input.flags['profile'] === 'string' ? input.flags['profile'] : undefined);
+  let selected = parsed;
+  if (typeof profileName === 'string') {
+    const profile = profiles?.[profileName];
+    if (profile === undefined)
+      throw new Error(
+        `Unknown profile "${profileName}"${profiles ? `; available: ${Object.keys(profiles).join(', ')}` : ''}`
+      );
+    selected = input.merge(selected, profile) as Record<string, unknown>;
+  }
+  selected = { ...selected };
+  delete selected['profiles'];
+  let final = input.merge(selected, input.env) as Record<string, unknown>;
+  const flags: Record<string, unknown> = {};
+  const mapping: Record<string, [string, string]> = {
+    verbose: ['output', 'verbose'],
+    format: ['output', 'format'],
+    json: ['output', 'format'],
+    ui: ['output', 'ui'],
+    animation: ['output', 'animation'],
+    color: ['output', 'color'],
+    ascii: ['output', 'ascii'],
+    inspect: ['output', 'inspect'],
+  };
+  for (const [name, value] of Object.entries(input.flags)) {
+    const destination = mapping[name];
+    if (destination && value !== undefined && (name !== 'json' || value === true)) {
+      const [section, key] = destination;
+      const v =
+        name === 'json'
+          ? 'json'
+          : name === 'verbose' || name === 'ascii' || name === 'inspect'
+            ? true
+            : value;
+      flags[section] = { ...(flags[section] as object | undefined), [key]: v };
+    }
+  }
+  final = input.merge(final, flags) as Record<string, unknown>;
+  const validated = parseConfig(input.schema, input.path, final);
+  delete validated['profiles'];
+  delete validated['metrics'];
+  delete validated['generate'];
+  delete validated['diff'];
+  delete validated['explain'];
+  const root = input.path ? dirname(input.path) : input.cwd;
+  const contracts = validated['contracts'] as Record<string, unknown>;
+  contracts['root'] = resolve(root, String(contracts['root']));
+  const output = validated['output'] as Record<string, unknown>;
+  if (typeof output['reportFile'] === 'string')
+    output['reportFile'] = resolve(root, output['reportFile']);
+  const provenance: Record<string, string> = {};
+  const mark = (value: unknown, prefix: string, base = ''): void => {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [key, child] of Object.entries(value))
+        mark(child, prefix, base ? `${base}.${key}` : key);
+    } else provenance[base] = prefix;
+  };
+  mark(validated, 'default');
+  const markLayer = (value: unknown, prefix: string, base = ''): void => {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [key, child] of Object.entries(value))
+        markLayer(child, prefix, base ? `${base}.${key}` : key);
+    } else provenance[base] = prefix;
+  };
+  const { profiles: _profiles, ...fileWithoutProfiles } = file;
+  markLayer(fileWithoutProfiles, 'file');
+  if (typeof profileName === 'string') markLayer(profiles?.[profileName], `profile:${profileName}`);
+  const envSources: Record<string, string> = {
+    'org.loginUrl': 'SF_LOGIN_URL',
+    'org.apiVersion': 'SF_API_VERSION',
+    'output.format': 'API_LENS_FORMAT',
+    'output.verbose': 'API_LENS_VERBOSE',
+    'output.reportFile': 'API_LENS_REPORT_FILE',
+  };
+  for (const [leaf, variable] of Object.entries(envSources)) {
+    if (leafValue(input.env, leaf) !== undefined) provenance[leaf] = `env:${variable}`;
+  }
+  const flagSources: Record<string, string> = {
+    'output.verbose': '--verbose',
+    'output.format': '--format',
+    'output.ui': '--no-ui',
+    'output.animation': '--no-animation',
+    'output.color': '--no-color',
+    'output.ascii': '--ascii',
+    'output.inspect': '--inspect',
+  };
+  for (const [leaf, flag] of Object.entries(flagSources)) {
+    if (leafValue(flags, leaf) !== undefined)
+      provenance[leaf] =
+        `flag:${leaf === 'output.format' && input.flags['json'] === true ? '--json' : flag}`;
+  }
+  const freeze = (value: unknown): void => {
+    if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) freeze(child);
+      Object.freeze(value);
+    }
+  };
+  freeze(validated);
+  return Object.freeze({
+    ...validated,
+    ...(input.path ? { configPath: input.path } : {}),
+    ...(typeof profileName === 'string' ? { activeProfile: profileName } : {}),
+    provenance: Object.freeze(provenance),
+  });
+}
+
+function parseConfig(
+  schema: Input['schema'],
+  path: string | undefined,
+  value: unknown
+): Record<string, unknown> {
+  try {
+    return schema.parse(value) as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof z.ZodError)
+      throw new Error(`${path ?? 'config'}: ${z.prettifyError(error)}`);
+    throw error;
+  }
+}
+
+function leafValue(value: unknown, path: string): unknown {
+  let current = value;
+  for (const part of path.split('.')) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}

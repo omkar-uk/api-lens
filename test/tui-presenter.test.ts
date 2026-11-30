@@ -91,6 +91,7 @@ const INVALID_REPORT: ValidationReport = {
   errors: [
     {
       field: 'allowances -> 0 -> remainingAllowance',
+      category: 'schema',
       message: 'must be number',
       rule: 'type',
       expected: 'number',

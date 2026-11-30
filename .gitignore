@@ -12,3 +12,6 @@ coverage/
 server.*
 
 digest.txt
+
+.vscode
+.idea

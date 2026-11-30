@@ -110,7 +110,8 @@ export function validateResponse(
   endpoint: string,
   method: string,
   statusCode: number,
-  body: string
+  body: string,
+  allowExtraFields = false
 ): ResponseValidationResult {
   // Locate the operation in the spec
   const paths = spec.paths as Record<string, Record<string, unknown>> | undefined;
@@ -123,6 +124,7 @@ export function validateResponse(
       errors: [
         {
           field: 'endpoint',
+          category: 'schema',
           message: `Path "${endpoint}" not found in spec during response validation.`,
         },
       ],
@@ -137,6 +139,7 @@ export function validateResponse(
       errors: [
         {
           field: 'method',
+          category: 'schema',
           message: `Method "${method}" not found in spec for path "${endpoint}".`,
         },
       ],
@@ -163,6 +166,7 @@ export function validateResponse(
       errors: [
         {
           field: 'status',
+          category: 'status',
           message: `HTTP ${statusCode} is not documented in the OpenAPI spec for ${method} ${endpoint}.`,
         },
       ],
@@ -178,6 +182,7 @@ export function validateResponse(
         errors: [
           {
             field: 'body',
+            category: 'schema',
             message: 'HTTP 204 response must not have a body.',
           },
         ],
@@ -205,6 +210,7 @@ export function validateResponse(
       errors: [
         {
           field: 'body',
+          category: 'schema',
           message: 'Response body is empty but the spec requires a JSON body.',
         },
       ],
@@ -222,6 +228,7 @@ export function validateResponse(
       errors: [
         {
           field: 'body',
+          category: 'schema',
           message: 'Response body is not valid JSON.',
         },
       ],
@@ -229,7 +236,7 @@ export function validateResponse(
   }
 
   // Normalise OpenAPI 3.0 schema differences before validation
-  const schema = normaliseOpenApiSchema(rawSchema);
+  const schema = normaliseOpenApiSchema(rawSchema, allowExtraFields);
 
   // Validate with AJV
   const validate = ajv.compile(schema);
@@ -248,6 +255,7 @@ export function validateResponse(
     const actual = extractActual(err, parsedBody);
     return {
       field,
+      category: 'schema',
       message: formatAjvMessage(err),
       rule,
       ...(expected !== undefined ? { expected } : {}),
@@ -256,6 +264,47 @@ export function validateResponse(
   });
 
   return { valid: false, contractFailure: true, errors };
+}
+
+export function validateRequestBody(
+  spec: OpenAPI.Document,
+  endpoint: string,
+  method: string,
+  body: unknown
+): ValidationError[] {
+  const paths = spec.paths as Record<string, Record<string, unknown>> | undefined;
+  const path = paths?.[endpoint];
+  const operation = path?.[method.toLowerCase()] as OpenAPIV3.OperationObject | undefined;
+  const request = operation?.requestBody as OpenAPIV3.RequestBodyObject | undefined;
+  const schema = request?.content?.['application/json']?.schema as
+    Record<string, unknown> | undefined;
+  if (!schema) return [];
+  const validate = ajv.compile(normaliseOpenApiSchema(schema));
+  if (validate(body)) return [];
+  return (validate.errors ?? []).map((err) => {
+    const expected = extractExpected(err);
+    const actual = extractActual(err, body);
+    return {
+      field: err.instancePath ? err.instancePath.replace(/^\//, '').replace(/\//g, ' -> ') : 'root',
+      category: 'schema' as const,
+      message: formatAjvMessage(err),
+      rule: err.keyword,
+      ...(expected !== undefined ? { expected } : {}),
+      ...(actual !== undefined ? { actual } : {}),
+    };
+  });
+}
+
+export function hasRequestBodySchema(
+  spec: OpenAPI.Document,
+  endpoint: string,
+  method: string
+): boolean {
+  const paths = spec.paths as Record<string, Record<string, unknown>> | undefined;
+  const operation = paths?.[endpoint]?.[method.toLowerCase()] as
+    OpenAPIV3.OperationObject | undefined;
+  const request = operation?.requestBody as OpenAPIV3.RequestBodyObject | undefined;
+  return request?.content?.['application/json']?.schema !== undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -269,8 +318,20 @@ export function validateResponse(
  * Key conversions:
  *   - `nullable: true`  →  add `"null"` to `type`
  */
-function normaliseOpenApiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+function normaliseOpenApiSchema(
+  schema: Record<string, unknown>,
+  allowExtraFields = false
+): Record<string, unknown> {
   const result: Record<string, unknown> = { ...schema };
+  if (
+    !allowExtraFields &&
+    result['properties'] &&
+    result['additionalProperties'] === undefined &&
+    !result['allOf'] &&
+    !result['anyOf'] &&
+    !result['oneOf']
+  )
+    result['additionalProperties'] = false;
 
   // Handle nullable
   if (result['nullable'] === true) {
@@ -291,13 +352,16 @@ function normaliseOpenApiSchema(schema: Record<string, unknown>): Record<string,
   if (result['properties'] && typeof result['properties'] === 'object') {
     const props = result['properties'] as Record<string, Record<string, unknown>>;
     result['properties'] = Object.fromEntries(
-      Object.entries(props).map(([k, v]) => [k, normaliseOpenApiSchema(v)])
+      Object.entries(props).map(([k, v]) => [k, normaliseOpenApiSchema(v, allowExtraFields)])
     );
   }
 
   // Recurse into items (arrays)
   if (result['items'] && typeof result['items'] === 'object' && !Array.isArray(result['items'])) {
-    result['items'] = normaliseOpenApiSchema(result['items'] as Record<string, unknown>);
+    result['items'] = normaliseOpenApiSchema(
+      result['items'] as Record<string, unknown>,
+      allowExtraFields
+    );
   }
 
   // Recurse into allOf / anyOf / oneOf
@@ -306,7 +370,7 @@ function normaliseOpenApiSchema(schema: Record<string, unknown>): Record<string,
     if (Array.isArray(sub)) {
       result[keyword] = sub.map((s: unknown) =>
         typeof s === 'object' && s !== null
-          ? normaliseOpenApiSchema(s as Record<string, unknown>)
+          ? normaliseOpenApiSchema(s as Record<string, unknown>, allowExtraFields)
           : s
       );
     }

@@ -9,6 +9,7 @@
  */
 
 export interface ValidationError {
+  category: 'schema' | 'status' | 'threshold';
   field: string;
   message: string;
   rule?: string;
@@ -27,6 +28,7 @@ export interface ValidationReport {
   response_time: number;
   isValid: boolean;
   errors: ValidationError[];
+  warnings: ValidationError[];
 }
 
 /**
@@ -69,6 +71,11 @@ export function printReport(
         console.log(`    ${bullet} ${err.field}: ${err.message}`);
       }
     }
+  }
+  if (report.warnings && report.warnings.length > 0) {
+    console.log(`  ${report.warnings.length} warning(s):`);
+    for (const warning of report.warnings)
+      console.log(`    ${bullet} ${warning.field}: ${warning.message}`);
   }
   console.log('');
 }

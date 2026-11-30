@@ -196,6 +196,7 @@ describe('progress and status', () => {
 function error(index: number): ValidationError {
   return {
     field: `allowances -> ${index} -> remainingAllowance`,
+    category: 'schema',
     message: 'must be number',
     rule: 'type',
     expected: 'number',
