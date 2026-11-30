@@ -22,7 +22,10 @@ export function renderJUnit(outcomes: readonly { name: string; outcome: RunOutco
       if (outcome.kind === 'error')
         content = `<error message="${xml(outcome.message)}">${xml(outcome.message)}</error>`;
       else if (outcome.kind === 'skipped') content = `<skipped message="${xml(outcome.reason)}"/>`;
-      else if (!outcome.report.isValid)
+      else if (outcome.exitCode === 2) {
+        const message = outcome.report.errors[0]?.message ?? 'Validation tool error';
+        content = `<error message="${xml(message)}">${xml(message)}</error>`;
+      } else if (!outcome.report.isValid)
         content = outcome.report.errors
           .map(
             (error) =>

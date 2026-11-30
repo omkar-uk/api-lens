@@ -7,7 +7,8 @@ export async function discoverConfig(
   explicit?: unknown,
   fromEnv?: string
 ): Promise<string | undefined> {
-  const selected = typeof explicit === 'string' ? explicit : fromEnv;
+  const explicitPath = typeof explicit === 'string' && explicit !== '' ? explicit : undefined;
+  const selected = explicitPath ?? (fromEnv !== '' ? fromEnv : undefined);
   if (selected !== undefined) {
     const path = resolve(cwd, selected);
     if (!existsSync(path)) throw new Error(`${path}: configuration file does not exist`);

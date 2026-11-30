@@ -1,19 +1,35 @@
 import { resolve, dirname } from 'node:path';
 import { loadYaml } from './yaml-loader.js';
 import { z } from 'zod';
+import { ConfigSchema, type Config } from './schema.js';
 
-export interface ResolvedConfig {
-  [key: string]: unknown;
+export type ResolvedConfig = Omit<
+  Config,
+  'profiles' | 'metrics' | 'generate' | 'diff' | 'explain'
+> & {
   configPath?: string;
   activeProfile?: string;
   provenance: Record<string, string>;
-}
+};
+export type RuntimeConfig = Pick<
+  Config,
+  | 'schemaVersion'
+  | 'org'
+  | 'contracts'
+  | 'run'
+  | 'validation'
+  | 'thresholds'
+  | 'fixtures'
+  | 'safety'
+  | 'output'
+  | 'failOn'
+>;
 interface Input {
   cwd: string;
   path?: string;
   flags: Record<string, unknown>;
   env: Record<string, unknown>;
-  schema: { parse(value: unknown): unknown };
+  schema: typeof ConfigSchema;
   merge: <T>(base: T, override: unknown) => T;
   profile?: string;
 }
@@ -26,14 +42,14 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
   const profileName =
     input.profile ??
     (typeof input.flags['profile'] === 'string' ? input.flags['profile'] : undefined);
-  let selected = parsed;
+  let selected: Record<string, unknown> = parsed;
   if (typeof profileName === 'string') {
     const profile = profiles?.[profileName];
     if (profile === undefined)
       throw new Error(
         `Unknown profile "${profileName}"${profiles ? `; available: ${Object.keys(profiles).join(', ')}` : ''}`
       );
-    selected = input.merge(selected, profile) as Record<string, unknown>;
+    selected = input.merge(selected, profile);
   }
   selected = { ...selected };
   delete selected['profiles'];
@@ -64,17 +80,10 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
   }
   final = input.merge(final, flags) as Record<string, unknown>;
   const validated = parseConfig(input.schema, input.path, final);
-  delete validated['profiles'];
-  delete validated['metrics'];
-  delete validated['generate'];
-  delete validated['diff'];
-  delete validated['explain'];
   const root = input.path ? dirname(input.path) : input.cwd;
-  const contracts = validated['contracts'] as Record<string, unknown>;
-  contracts['root'] = resolve(root, String(contracts['root']));
-  const output = validated['output'] as Record<string, unknown>;
-  if (typeof output['reportFile'] === 'string')
-    output['reportFile'] = resolve(root, output['reportFile']);
+  validated.contracts.root = resolve(root, validated.contracts.root);
+  if (validated.output.reportFile !== undefined)
+    validated.output.reportFile = resolve(root, validated.output.reportFile);
   const provenance: Record<string, string> = {};
   const mark = (value: unknown, prefix: string, base = ''): void => {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -82,7 +91,15 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
         mark(child, prefix, base ? `${base}.${key}` : key);
     } else provenance[base] = prefix;
   };
-  mark(validated, 'default');
+  const {
+    profiles: _unusedProfiles,
+    metrics: _metrics,
+    generate: _generate,
+    diff: _diff,
+    explain: _explain,
+    ...configValues
+  } = validated;
+  mark(configValues, 'default');
   const markLayer = (value: unknown, prefix: string, base = ''): void => {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       for (const [key, child] of Object.entries(value))
@@ -122,22 +139,18 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
       Object.freeze(value);
     }
   };
-  freeze(validated);
+  freeze(configValues);
   return Object.freeze({
-    ...validated,
+    ...configValues,
     ...(input.path ? { configPath: input.path } : {}),
     ...(typeof profileName === 'string' ? { activeProfile: profileName } : {}),
     provenance: Object.freeze(provenance),
   });
 }
 
-function parseConfig(
-  schema: Input['schema'],
-  path: string | undefined,
-  value: unknown
-): Record<string, unknown> {
+function parseConfig(schema: Input['schema'], path: string | undefined, value: unknown): Config {
   try {
-    return schema.parse(value) as Record<string, unknown>;
+    return schema.parse(value);
   } catch (error) {
     if (error instanceof z.ZodError)
       throw new Error(`${path ?? 'config'}: ${z.prettifyError(error)}`);

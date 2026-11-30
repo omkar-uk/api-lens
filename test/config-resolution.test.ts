@@ -53,4 +53,30 @@ describe('config discovery and precedence', () => {
       'available: ci'
     );
   });
+
+  it('ignores blank env overrides and empty config paths', async () => {
+    const root = await tempDir();
+    await writeFile(
+      join(root, 'config.yaml'),
+      'schemaVersion: 1\norg: { loginUrl: https://test.salesforce.com, apiVersion: "61.0" }\n'
+    );
+    const config = await resolveConfig({
+      cwd: root,
+      flags: { config: '' },
+      env: { API_LENS_CONFIG: '', SF_LOGIN_URL: '', SF_API_VERSION: '' },
+    });
+    expect(config.org.loginUrl).toBe('https://test.salesforce.com');
+    expect(config.org.apiVersion).toBe('61.0');
+  });
+
+  it('validates warning and failure thresholds after applying a profile', async () => {
+    const root = await tempDir();
+    await writeFile(
+      join(root, 'api-lens.config.yaml'),
+      'schemaVersion: 1\nprofiles: { bad: { thresholds: { responseTimeMs: { warn: 9, fail: 3 } } } }\n'
+    );
+    await expect(resolveConfig({ cwd: root, flags: { profile: 'bad' }, env: {} })).rejects.toThrow(
+      'responseTimeMs.warn'
+    );
+  });
 });

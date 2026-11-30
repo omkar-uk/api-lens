@@ -7,9 +7,10 @@ import { TuiPresenter } from './tui/index.js';
 import 'dotenv/config';
 import { resolveConfig } from './config/config-loader.js';
 import { loadYaml } from './config/yaml-loader.js';
-import { ConfigSchema, type Config } from './config/schema.js';
+import { ConfigSchema } from './config/schema.js';
+import type { RuntimeConfig } from './config/resolve.js';
 import { z } from 'zod';
-import { glob } from 'tinyglobby';
+import { discoverContracts } from './config/discover-contracts.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { renderJUnit } from './report/junit.js';
@@ -140,45 +141,27 @@ Exit codes:
         },
         env: process.env,
       });
-      const {
-        configPath: _configPath,
-        activeProfile: _activeProfile,
-        provenance: _provenance,
-        ...configValues
-      } = config;
-      const settings = freezeDeep(ConfigSchema.parse(configValues));
-      const output = config['output'] as Record<string, unknown>;
+      const settings: RuntimeConfig = config;
+      const output = settings.output;
       const explicitJson = command.getOptionValueSource('json') === 'cli' && options.json === true;
       const machineStdout =
-        explicitJson ||
-        (!output['reportFile'] && ['json', 'junit'].includes(String(output['format'])));
-      const contractsConfig = config['contracts'] as {
-        root: string;
-        include: string[];
-        exclude: string[];
-      };
+        explicitJson || (!output.reportFile && ['json', 'junit'].includes(String(output.format)));
+      const contractsConfig = config.contracts;
       const files = contractFiles.length
         ? contractFiles.map((file) => resolve(process.cwd(), file))
-        : (
-            await glob(contractsConfig.include, {
-              cwd: contractsConfig.root,
-              ignore: contractsConfig.exclude,
-              onlyFiles: true,
-            })
-          ).map((file) => resolve(contractsConfig.root, file));
+        : await discoverContracts(contractsConfig);
       files.sort();
       if (files.length === 0)
         throw new Error('No contract files matched the configured include patterns.');
-      const colorDisabled = output['color'] === false;
+      const colorDisabled = output.color === false;
       const mode = resolveUiMode({
         ui:
-          output['ui'] === true &&
+          output.ui === true &&
           settings.output.format === 'auto' &&
           files.length === 1 &&
           settings.run.repeat === 1 &&
           settings.run.concurrency === 1,
-        json:
-          (output['format'] === 'json' || output['format'] === 'junit') && !output['reportFile'],
+        json: (output.format === 'json' || output.format === 'junit') && !output.reportFile,
         colorDisabled,
         stdinIsTTY: process.stdin.isTTY,
         stdoutIsTTY: process.stdout.isTTY,
@@ -188,11 +171,11 @@ Exit codes:
       if (mode.enabled) {
         try {
           presenter = new TuiPresenter({
-            animation: output['animation'] === true,
-            inspect: output['inspect'] === true,
-            verbose: output['verbose'] === true,
+            animation: output.animation === true,
+            inspect: output.inspect === true,
+            verbose: output.verbose === true,
             colorDisabled,
-            forceAscii: output['ascii'] === true,
+            forceAscii: output.ascii === true,
           });
         } catch {
           // Fall back to plain output if the terminal cannot be initialised.
@@ -201,12 +184,11 @@ Exit codes:
       }
 
       const validateOptions: ValidateOptions = {
-        config: config as unknown as Config,
+        config,
         verbose: settings.output.verbose,
-        json: explicitJson || (output['format'] === 'json' && !output['reportFile']),
+        json: explicitJson || (output.format === 'json' && !output.reportFile),
         ...(settings.output.ascii ? { ascii: true } : {}),
         ...(presenter !== undefined && !machineStdout ? { presenter } : {}),
-        ...(machineStdout ? { presenter: new QuietPresenter(settings.output.verbose) } : {}),
       };
       let highest = 0;
       const outcomes: { name: string; outcome: RunOutcome }[] = [];
@@ -220,8 +202,11 @@ Exit codes:
           const index = cursor++;
           const job = jobs[index];
           if (!job || (settings.run.failFast && highest > 0)) return;
-          const quiet =
-            settings.run.concurrency > 1 && !machineStdout ? new QuietPresenter() : undefined;
+          const quiet = machineStdout
+            ? new QuietPresenter(settings.output.verbose)
+            : settings.run.concurrency > 1
+              ? new QuietPresenter()
+              : undefined;
           const options = quiet ? { ...validateOptions, presenter: quiet } : validateOptions;
           const outcome = await validateCommand(job.name, options);
           completed[index] = { name: job.name, outcome, ...(quiet ? { quiet } : {}) };
@@ -233,7 +218,7 @@ Exit codes:
       );
       for (const item of completed)
         if (item) {
-          if (item.quiet) item.quiet.flush(item.outcome, validateOptions);
+          if (item.quiet && !machineStdout) item.quiet.flush(item.outcome, validateOptions);
           outcomes.push({ name: item.name, outcome: item.outcome });
           if (item.outcome.kind === 'report') {
             const values = times.get(item.name) ?? [];
@@ -241,7 +226,7 @@ Exit codes:
             times.set(item.name, values);
           }
         }
-      if (repetitions > 1)
+      if (repetitions > 1 && !machineStdout)
         for (const [file, values] of times)
           if (values.length)
             console.log(
@@ -259,7 +244,13 @@ Exit codes:
       if (machineStdout)
         console.log(
           explicitJson || settings.output.format === 'json'
-            ? JSON.stringify(outcomes, null, 2)
+            ? JSON.stringify(
+                outcomes.length === 1 && repetitions === 1 && outcomes[0]?.outcome.kind === 'report'
+                  ? outcomes[0].outcome.report
+                  : outcomes,
+                null,
+                2
+              )
             : renderJUnit(outcomes)
         );
       if (!machineStdout && (files.length > 1 || repetitions > 1)) {
@@ -304,8 +295,10 @@ class QuietPresenter implements ValidationPresenter {
     this.failure = message;
   }
   finish(): void {
-    if (this.verboseToStderr) for (const note of this.notes) console.error(note);
-    if (this.failure) console.error(this.failure);
+    if (this.verboseToStderr) {
+      for (const note of this.notes) console.error(note);
+      if (this.failure) console.error(this.failure);
+    }
   }
   dispose(): void {}
   flush(outcome: RunOutcome, options: ValidateOptions): void {
@@ -317,12 +310,4 @@ class QuietPresenter implements ValidationPresenter {
       ...(options.ascii !== undefined ? { ascii: options.ascii } : {}),
     }).finish(outcome);
   }
-}
-
-function freezeDeep<T>(value: T): T {
-  if (value !== null && typeof value === 'object') {
-    for (const child of Object.values(value)) freezeDeep(child);
-    Object.freeze(value);
-  }
-  return value;
 }

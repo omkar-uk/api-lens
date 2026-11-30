@@ -13,6 +13,7 @@ import { callApexRest, fillBodyVariables, fillPathVariables } from '../salesforc
 import type { ValidationReport } from '../report/index.js';
 import { evaluateResponse, type ResponseEvaluation } from '../validation/evaluate.js';
 import type { ValidationEvent } from '../validation/events.js';
+import type { RuntimeConfig } from '../config/resolve.js';
 import { hasRequestBodySchema, validateRequestBody } from '../validator/schema.js';
 import { redactFields, redactValidationActual } from '../report/sanitize.js';
 
@@ -37,7 +38,7 @@ export const bindVariables: Step<
     contract: Pick<Contract, 'endpoint' | 'method' | 'body' | 'validation'>;
     fixtures: Record<string, string>;
     spec: Spec;
-    config: import('../config/schema.js').Config;
+    config: RuntimeConfig;
   },
   { filledEndpoint: string; resolvedBody: Record<string, unknown> | undefined }
 > = {
@@ -111,7 +112,7 @@ export const callEndpoint: Step<
     resolvedBody: Record<string, unknown> | undefined;
     accessToken: string;
     instanceUrl: string;
-    config: import('../config/schema.js').Config;
+    config: RuntimeConfig;
   },
   { statusCode: number; responseBody: string; responseTime: number }
 > = {
@@ -182,17 +183,18 @@ export const checkResponse: Step<
       Contract,
       'endpoint' | 'method' | 'expectedStatus' | 'validation' | 'thresholds'
     >;
-    config: import('../config/schema.js').Config;
+    config: RuntimeConfig;
     spec: Spec;
     statusCode: number;
     responseBody: string;
     responseTime: number;
+    specWarnings: import('../report/index.js').ValidationError[];
   },
   { evaluation: ResponseEvaluation }
 > = {
   phase: 'response-validation',
   detail: () => ['Checking the response against the status-code schema'],
-  run: ({ contract, spec, statusCode, responseBody, responseTime, config }) => {
+  run: ({ contract, spec, statusCode, responseBody, responseTime, config, specWarnings }) => {
     const evaluated = evaluateResponse({
       spec,
       endpoint: contract.endpoint,
@@ -214,7 +216,24 @@ export const checkResponse: Step<
           errors: [...(evaluated.valid ? [] : evaluated.errors), threshold],
         }
       : evaluated;
-    return { evaluation: applyFailurePolicy(withThreshold, config) };
+    const evaluation = applyFailurePolicy(withThreshold, config);
+    if (specWarnings.length === 0) return { evaluation };
+    const warningsPromoted =
+      config.validation.warningsAsErrors || config.failOn.includes('warnings');
+    if (warningsPromoted) {
+      const existing = evaluation.valid ? [] : evaluation.errors;
+      return {
+        evaluation: {
+          valid: false,
+          contractFailure: true,
+          errors: [...existing, ...specWarnings],
+          warnings: evaluation.warnings ?? [],
+        },
+      };
+    }
+    return {
+      evaluation: { ...evaluation, warnings: [...(evaluation.warnings ?? []), ...specWarnings] },
+    };
   },
   success: () => ['Schema check passed'],
   // Violations are a result, not a tool failure: report the phase as failed
@@ -243,7 +262,7 @@ export const buildReport: Step<
   never,
   {
     contract: Pick<Contract, 'endpoint' | 'method'>;
-    config: import('../config/schema.js').Config;
+    config: RuntimeConfig;
     statusCode: number;
     responseTime: number;
     evaluation: ResponseEvaluation;
@@ -262,18 +281,18 @@ export const buildReport: Step<
       errors: evaluation.valid
         ? []
         : redactValidationActual(evaluation.errors, config.safety.redact),
-      warnings: evaluation.warnings ?? [],
+      warnings: redactValidationActual(evaluation.warnings ?? [], config.safety.redact),
     },
   }),
   success: () => ['Report ready'],
   failure: (error) => `Error: ${messageOf(error)}`,
 };
 
-function applyFailurePolicy(
+export function applyFailurePolicy(
   evaluation: ResponseEvaluation,
-  config: import('../config/schema.js').Config
+  config: RuntimeConfig
 ): ResponseEvaluation {
-  if (evaluation.valid) return evaluation;
+  if (evaluation.valid || !evaluation.contractFailure) return evaluation;
   const failOn = new Set<string>(config.failOn);
   if (config.validation.warningsAsErrors) failOn.add('warnings');
   const errors: import('../report/index.js').ValidationError[] = [];

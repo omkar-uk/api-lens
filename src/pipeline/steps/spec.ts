@@ -7,6 +7,8 @@ import { loadOpenAPISpec } from '../../spec/loader.js';
 import { validateRoute } from '../../validator/schema.js';
 import { messageOf } from '../errors.js';
 import type { Step } from '../runner.js';
+import type { RuntimeConfig } from '../../config/resolve.js';
+import type { ValidationError } from '../../report/index.js';
 
 /** A fully dereferenced OpenAPI document. */
 export type Spec = Awaited<ReturnType<typeof loadOpenAPISpec>>;
@@ -14,14 +16,27 @@ export type Spec = Awaited<ReturnType<typeof loadOpenAPISpec>>;
 export const loadSpec: Step<
   'spec',
   never,
-  { contract: Pick<Contract, 'spec'>; config: import('../../config/schema.js').Config },
-  { spec: Spec }
+  { contract: Pick<Contract, 'spec'>; config: RuntimeConfig },
+  { spec: Spec; specWarnings: ValidationError[] }
 > = {
   phase: 'spec',
   detail: ({ contract }) => [`Resolving $ref pointers in ${contract.spec}`],
-  run: async ({ contract, config }) => ({
-    spec: await loadOpenAPISpec(contract.spec, config.validation.circularRefs),
-  }),
+  run: async ({ contract, config }) => {
+    const spec = await loadOpenAPISpec(contract.spec, config.validation.circularRefs);
+    const circular = Boolean((spec as Spec & { __circularRefs?: boolean }).__circularRefs);
+    return {
+      spec,
+      specWarnings: circular
+        ? [
+            {
+              field: 'spec.$ref',
+              category: 'schema',
+              message: 'OpenAPI specification contains circular $ref references.',
+            },
+          ]
+        : [],
+    };
+  },
   success: () => ['Specification loaded and dereferenced'],
   failure: (error, { contract }) =>
     `Error loading OpenAPI specification "${contract.spec}": ${messageOf(error)}`,

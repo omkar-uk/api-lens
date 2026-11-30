@@ -5,16 +5,17 @@ export function environmentLayer(env: NodeJS.ProcessEnv): Record<string, unknown
     ['SF_API_VERSION', 'apiVersion'],
   ] as const;
   for (const [name, key] of mapping)
-    if (env[name] !== undefined) {
+    if (env[name] !== undefined && env[name] !== '') {
       output['org'] = { ...(output['org'] as object | undefined), [key]: env[name] };
     }
-  if (env['API_LENS_FORMAT'] !== undefined) output['output'] = { format: env['API_LENS_FORMAT'] };
-  if (env['API_LENS_REPORT_FILE'] !== undefined)
+  if (env['API_LENS_FORMAT'] !== undefined && env['API_LENS_FORMAT'] !== '')
+    output['output'] = { format: env['API_LENS_FORMAT'] };
+  if (env['API_LENS_REPORT_FILE'] !== undefined && env['API_LENS_REPORT_FILE'] !== '')
     output['output'] = {
       ...(output['output'] as object | undefined),
       reportFile: env['API_LENS_REPORT_FILE'],
     };
-  if (env['API_LENS_VERBOSE'] !== undefined) {
+  if (env['API_LENS_VERBOSE'] !== undefined && env['API_LENS_VERBOSE'] !== '') {
     const value = env['API_LENS_VERBOSE'].toLowerCase();
     if (!['true', 'false', '1', '0', 'yes', 'no', 'on', 'off', ''].includes(value))
       throw new Error(`API_LENS_VERBOSE: invalid boolean value`);

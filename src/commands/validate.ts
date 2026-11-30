@@ -11,7 +11,7 @@ import type { ResponseEvaluation } from '../validation/evaluate.js';
 import type { RunOutcome, ValidationEvent } from '../validation/events.js';
 import { ConsolePresenter, type ValidationPresenter } from '../validation/presenter.js';
 import { bindVariables, buildReport, callEndpoint, checkResponse } from './validate-steps.js';
-import type { Config } from '../config/schema.js';
+import type { RuntimeConfig } from '../config/resolve.js';
 import { ConfigSchema } from '../config/schema.js';
 import { redactFields } from '../report/sanitize.js';
 
@@ -20,7 +20,7 @@ import { redactFields } from '../report/sanitize.js';
 // ---------------------------------------------------------------------------
 
 export interface ValidateOptions {
-  config?: Config;
+  config?: RuntimeConfig;
   verbose?: boolean;
   json?: boolean;
   /** Use ASCII markers in plain output. */
@@ -43,7 +43,7 @@ export interface ValidateOptions {
 /** What the command hands the pipeline before the first step runs. */
 interface ValidateInit {
   contractFile: string;
-  config: Config;
+  config: RuntimeConfig;
   /** Salesforce REST API version, for example "61.0". */
   apiVersion: string | undefined;
 }
@@ -93,7 +93,7 @@ export async function validateCommand(
 async function executeValidation(
   contractFile: string,
   presenter: ValidationPresenter,
-  config: Config
+  config: RuntimeConfig
 ): Promise<RunOutcome> {
   const reporter = createSafeReporter<ValidationPhase, ValidationEvent>(presenter);
   reporter.emit({ type: 'run:start', contractFile });
@@ -123,7 +123,7 @@ function toOutcome(context: {
   evaluation: ResponseEvaluation;
   responseBody: string;
   resolvedBody: Record<string, unknown> | undefined;
-  config: Config;
+  config: RuntimeConfig;
 }): RunOutcome {
   const { evaluation } = context;
   const contractFailure = !evaluation.valid && evaluation.contractFailure;

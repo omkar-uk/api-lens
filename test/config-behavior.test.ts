@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { checkStatus } from '../src/validation/evaluate.js';
 import { redactFields } from '../src/report/sanitize.js';
 import { renderJUnit } from '../src/report/junit.js';
+import { applyFailurePolicy } from '../src/commands/validate-steps.js';
+import { ConfigSchema } from '../src/config/schema.js';
 
 describe('new validation and reporting behavior', () => {
   it('checks status unions and uses the 2xx wording', () => {
@@ -27,5 +29,41 @@ describe('new validation and reporting behavior', () => {
     expect(output).toContain('a&lt;&amp;');
     expect(output).toContain('bad &lt;&amp;');
     expect(output).not.toContain('\u0001');
+  });
+
+  it('keeps tool errors failing when their schema category is excluded from failOn', () => {
+    const result = applyFailurePolicy(
+      {
+        valid: false,
+        contractFailure: false,
+        errors: [{ field: 'body', category: 'schema', message: 'invalid JSON' }],
+      },
+      ConfigSchema.parse({ schemaVersion: 1, failOn: [] })
+    );
+    expect(result.valid).toBe(false);
+  });
+
+  it('renders report outcomes with exit code 2 as JUnit errors', () => {
+    const output = renderJUnit([
+      {
+        name: 'broken',
+        outcome: {
+          kind: 'report',
+          contractFailure: false,
+          exitCode: 2,
+          report: {
+            spec_endpoint: '/x',
+            endpoint_method: 'GET',
+            response_code: 200,
+            response_time: 1,
+            isValid: false,
+            errors: [{ field: 'body', category: 'schema', message: 'invalid JSON' }],
+            warnings: [],
+          },
+        },
+      },
+    ]);
+    expect(output).toContain('<error');
+    expect(output).not.toContain('<failure');
   });
 });
