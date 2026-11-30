@@ -221,6 +221,11 @@ components:
         Phone:
           type: string
           nullable: true
+        attributes:
+          type: object
+          properties:
+            type: { type: string }
+            url: { type: string }
 
     ErrorResponse:
       type: object
