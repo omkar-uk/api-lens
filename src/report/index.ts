@@ -8,8 +8,10 @@
  * - Machine-readable JSON output (--json flag)
  */
 
+import { safeDiagnostic } from './sanitize.js';
+
 export interface ValidationError {
-  category: 'schema' | 'status' | 'threshold';
+  category: 'schema' | 'status' | 'threshold' | 'metrics';
   field: string;
   message: string;
   rule?: string;
@@ -21,6 +23,43 @@ export interface ValidationError {
   actual?: string;
 }
 
+export interface EndpointMetricLimit {
+  used: number;
+  limit?: number;
+  percent?: number;
+}
+
+export interface SoqlExecution {
+  source: 'fixture' | 'endpoint';
+  label?: string;
+  query: string;
+  executionTimeMs?: number;
+  timing: 'client-round-trip' | 'server';
+  rows?: number;
+  truncated?: boolean;
+}
+
+export interface EndpointMetrics {
+  status: 'collected' | 'unavailable';
+  reason?: string;
+  attribution?: 'exact' | 'best-effort' | 'ambiguous';
+  serverDurationMs?: number;
+  limits?: Partial<
+    Record<
+      | 'cpuTimeMs'
+      | 'soqlQueries'
+      | 'queryRows'
+      | 'dmlStatements'
+      | 'dmlRows'
+      | 'heapBytes'
+      | 'callouts',
+      EndpointMetricLimit
+    >
+  >;
+  apiRequests?: { used: number; limit: number; remaining: number };
+  logId?: string;
+}
+
 export interface ValidationReport {
   spec_endpoint: string;
   endpoint_method: string;
@@ -29,6 +68,8 @@ export interface ValidationReport {
   isValid: boolean;
   errors: ValidationError[];
   warnings: ValidationError[];
+  soqlExecutions?: SoqlExecution[];
+  metrics?: EndpointMetrics;
 }
 
 /**
@@ -77,5 +118,82 @@ export function printReport(
     for (const warning of report.warnings)
       console.log(`    ${bullet} ${warning.field}: ${warning.message}`);
   }
+  if (report.metrics) {
+    console.log('  METRICS');
+    if (report.metrics.status === 'unavailable') {
+      console.log(
+        `    Unavailable: ${safeDiagnostic(report.metrics.reason ?? 'metrics could not be collected')}`
+      );
+    } else {
+      const limits = report.metrics.limits;
+      printMetric('Server time', report.metrics.serverDurationMs, 'ms');
+      printMetric(
+        'CPU',
+        limits?.cpuTimeMs?.used,
+        'ms',
+        limits?.cpuTimeMs?.limit,
+        limits?.cpuTimeMs?.percent
+      );
+      printMetric(
+        'SOQL',
+        limits?.soqlQueries?.used,
+        'queries',
+        limits?.soqlQueries?.limit,
+        limits?.soqlQueries?.percent
+      );
+      printMetric(
+        'DML',
+        limits?.dmlStatements?.used,
+        'statements',
+        limits?.dmlStatements?.limit,
+        limits?.dmlStatements?.percent
+      );
+      printMetric(
+        'Heap',
+        limits?.heapBytes?.used,
+        'bytes',
+        limits?.heapBytes?.limit,
+        limits?.heapBytes?.percent
+      );
+      if (report.metrics.apiRequests)
+        console.log(
+          `    API requests : ${report.metrics.apiRequests.used}/${report.metrics.apiRequests.limit} used, ${report.metrics.apiRequests.remaining} remaining`
+        );
+      if (report.metrics.attribution && report.metrics.attribution !== 'exact')
+        console.log(`    Attribution  : ${report.metrics.attribution}`);
+    }
+  }
+  if (options.verbose && report.soqlExecutions?.length) {
+    console.log('  SOQL QUERIES');
+    report.soqlExecutions.forEach((execution, index) => {
+      const source =
+        execution.source === 'fixture'
+          ? `fixture${execution.label ? ` ${execution.label}` : ''}`
+          : 'endpoint';
+      const queryLabel = `${source}${execution.truncated ? ' [truncated]' : ''}`;
+      const duration =
+        execution.executionTimeMs === undefined
+          ? 'time unavailable'
+          : `${execution.executionTimeMs.toFixed(2)} ms ${execution.timing === 'server' ? 'server' : 'round-trip'}`;
+      const rows = execution.rows === undefined ? '' : `, ${execution.rows} rows`;
+      console.log(`    ${index + 1}. ${queryLabel}: ${duration}${rows}`);
+      console.log(`       ${safeDiagnostic(execution.query)}`);
+    });
+  }
   console.log('');
+}
+
+function printMetric(
+  label: string,
+  used: number | undefined,
+  unit: string,
+  limit?: number,
+  percent?: number
+): void {
+  if (used === undefined) return;
+  const suffix =
+    limit === undefined
+      ? ''
+      : ` / ${limit} ${unit}${percent === undefined ? '' : ` (${percent.toFixed(1)}%)`}`;
+  console.log(`    ${label.padEnd(14)}: ${used} ${unit}${suffix}`);
 }

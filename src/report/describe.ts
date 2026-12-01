@@ -8,6 +8,7 @@
 
 import { redactSecrets } from './sanitize.js';
 
+/* eslint-disable no-control-regex */
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
 function clean(text: string, maxLength: number): string {

@@ -1,5 +1,6 @@
 // src/config/schema.ts
 import { z } from 'zod';
+import { deepMerge } from './merge.js';
 
 /**
  * Organization/Salesforce connection configuration.
@@ -8,6 +9,7 @@ import { z } from 'zod';
  */
 export const OrgSchema = z.strictObject({
   loginUrl: z.url().default('https://test.salesforce.com'),
+  auth: z.enum(['jwt', 'sf-cli']).default('jwt'),
   apiVersion: z
     .string()
     .regex(/^\d+\.\d+$/)
@@ -121,8 +123,66 @@ export const FailOnSchema = z
   .array(z.enum(['schema', 'status', 'threshold', 'warnings']))
   .default(['schema', 'status', 'threshold']);
 
-// Reserved for later features. Accepted now so configs don't break when they arrive.
-// These keys are accepted in configs but ignored until the features are implemented.
+const MetricThresholdSchema = z.strictObject({
+  warn: z.number().int().positive().optional(),
+  fail: z.number().int().positive().optional(),
+});
+
+const MetricsThresholdsBase = z.strictObject({
+  cpuTimeMs: MetricThresholdSchema.prefault({}),
+  soqlQueries: MetricThresholdSchema.prefault({}),
+  heapBytes: MetricThresholdSchema.prefault({}),
+});
+
+function thresholdsAreOrdered(value: z.infer<typeof MetricsThresholdsBase>): boolean {
+  return Object.values(value).every(
+    (limits) => limits.warn === undefined || limits.fail === undefined || limits.warn <= limits.fail
+  );
+}
+
+const MetricsThresholdsSchema = MetricsThresholdsBase.refine(thresholdsAreOrdered, {
+  message: 'Metric threshold warn values must be less than or equal to fail values',
+});
+
+const SfCliSchema = z.strictObject({
+  command: z.string().min(1).default('sf'),
+  session: z.enum(['bridge', 'target-org']).default('bridge'),
+  targetOrg: z.string().min(1).nullable().default(null),
+  allowUserMismatch: z.boolean().default(false),
+});
+
+export const MetricsSchema = z
+  .strictObject({
+    enabled: z.boolean().default(false),
+    soqlDetails: z.boolean().default(false),
+    source: z.enum(['sf-cli']).default('sf-cli'),
+    required: z.boolean().default(false),
+    warnAtPercent: z.number().int().min(1).max(100).default(80),
+    waitMs: z.number().int().positive().default(15000),
+    deleteLogs: z.boolean().default(false),
+    sfCli: SfCliSchema.prefault({}),
+    thresholds: MetricsThresholdsSchema.prefault({}),
+  })
+  .refine((metrics) => thresholdsAreOrdered(metrics.thresholds), {
+    message: 'Metric threshold warn values must be less than or equal to fail values',
+    path: ['thresholds'],
+  });
+
+// Profiles accept partial overrides. Ordering is checked on the resolved config
+// after the selected profile has been merged with file and default values.
+const MetricsProfileSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  soqlDetails: z.boolean().optional(),
+  source: z.enum(['sf-cli']).optional(),
+  required: z.boolean().optional(),
+  warnAtPercent: z.number().int().min(1).max(100).optional(),
+  waitMs: z.number().int().positive().optional(),
+  deleteLogs: z.boolean().optional(),
+  sfCli: SfCliSchema.partial().optional(),
+  thresholds: MetricsThresholdsBase.partial().optional(),
+});
+
+// Reserved for later features. These keys remain accepted but ignored.
 const Reserved = z.record(z.string(), z.unknown()).optional();
 
 /**
@@ -139,6 +199,7 @@ export const ProfileSchema = z.strictObject({
   fixtures: FixturesSchema.partial().optional(),
   safety: SafetySchema.partial().optional(),
   output: OutputSchema.partial().optional(),
+  metrics: MetricsProfileSchema.optional(),
   failOn: FailOnSchema.optional(),
 });
 
@@ -149,7 +210,7 @@ export const ProfileSchema = z.strictObject({
  * fixture management, safety settings, output formatting, and failure conditions.
  * Profiles can override specific sections for different environments.
  */
-export const ConfigSchema = z.strictObject({
+export const ConfigSchemaBase = z.strictObject({
   schemaVersion: z.literal(1),
 
   org: OrgSchema.prefault({}),
@@ -164,10 +225,50 @@ export const ConfigSchema = z.strictObject({
 
   profiles: z.record(z.string(), ProfileSchema).default({}),
 
-  metrics: Reserved,
+  metrics: MetricsSchema.prefault({}),
   generate: Reserved,
   diff: Reserved,
   explain: Reserved,
+});
+
+export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
+  if (
+    (config.org.auth === 'sf-cli' || config.metrics.sfCli.session === 'target-org') &&
+    config.metrics.sfCli.targetOrg === null
+  ) {
+    context.addIssue({
+      code: 'custom',
+      path: ['metrics', 'sfCli', 'targetOrg'],
+      message:
+        'metrics.sfCli.targetOrg is required when org.auth is sf-cli or session is target-org',
+    });
+  }
+  for (const [name, profile] of Object.entries(config.profiles)) {
+    const effective = deepMerge(
+      { org: config.org, metrics: config.metrics },
+      { org: profile.org ?? {}, metrics: profile.metrics ?? {} }
+    );
+    const metrics = MetricsSchema.safeParse(effective.metrics);
+    if (!metrics.success) {
+      context.addIssue({
+        code: 'custom',
+        path: ['profiles', name, 'metrics', 'thresholds'],
+        message: 'Metric threshold warn values must be less than or equal to fail values',
+      });
+      continue;
+    }
+    if (
+      (effective.org.auth === 'sf-cli' || metrics.data.sfCli.session === 'target-org') &&
+      metrics.data.sfCli.targetOrg === null
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['profiles', name, 'metrics', 'sfCli', 'targetOrg'],
+        message:
+          'metrics.sfCli.targetOrg is required when org.auth is sf-cli or session is target-org',
+      });
+    }
+  }
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

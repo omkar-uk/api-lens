@@ -40,9 +40,10 @@ The OpenAPI file in your repository is the **single source of truth**. If the li
 | **Error inspector**               | Optionally browse and filter large AJV error collections interactively after a failure                            |
 | **CI-friendly exit codes**        | Returns `0` for a pass, `1` for a contract violation and `2` for a tool error                                     |
 | **JSON output**                   | Keeps stdout machine-readable for pipelines and other tools                                                       |
-| **Markdown report export**        | Writes an aggregated validation summary and details table as a Markdown file                                     |
+| **Markdown report export**        | Writes an aggregated validation summary and details table as a Markdown file                                      |
 | **Terminal-aware fallbacks**      | Never draws an interactive UI in CI, pipes, dumb terminals or colourless environments                             |
-| **Secure, non-interactive login** | Authenticates with the OAuth JWT Bearer flow — no password or long-lived token stored                             |
+| **Secure, non-interactive login** | Authenticates with JWT Bearer flow or an existing Salesforce CLI session                                          |
+| **Optional Salesforce metrics**   | Collects Apex governor usage and org API usage from the endpoint response header                                  |
 
 ---
 
@@ -54,7 +55,7 @@ The interface has four parts:
 
 - A small identity header with a context-sensitive keyboard hint.
 - A contract block showing the specification, contract file, HTTP method, endpoint and fixture count.
-- A validation pipeline with ten steps. The active row is highlighted, completed rows stay quiet, and failures show the real AJV error under the active step.
+- A validation pipeline with twelve steps. The active row is highlighted, completed rows stay quiet, and failures show the real AJV error under the active step. Metrics and verbose SOQL collection phases appear as skipped when both are disabled.
 - A footer with the current state, completed step count and cancellation hint.
 
 There is no fabricated progress percentage. Live text such as `Establishing Salesforce JWT Bearer session` comes from the engine, and timings are measured, not estimated.
@@ -77,12 +78,14 @@ There is no fabricated progress percentage. Live text such as `Establishing Sale
   ✓  Verify endpoint and HTTP method                                0 ms
   ✓  Salesforce authentication                                    431 ms
   ✓  Fetch SOQL fixtures                                          182 ms
+  -  Prepare Salesforce metrics                                  skipped
   ✓  Resolve request variables                                      0 ms
   ✓  Execute Apex REST request                                    142 ms
+  -  Collect Salesforce metrics                                  skipped
   ✓  Validate response schema                                       3 ms
   ✓  Generate report                                                0 ms
 
-  RUNNING  10/10                       [?] Help   [Ctrl+C] Cancel
+  RUNNING  12/12                       [?] Help   [Ctrl+C] Cancel
 ```
 
 The final frame drops the live footer and replaces the in-progress detail with a scrollback-safe result: status, endpoint, method, HTTP status, response time, schema result and the validation errors. On failure the report ends with a hint to rerun with `--inspect`.
@@ -378,22 +381,62 @@ SF_API_VERSION=61.0
 
 `api-lens` reads `api-lens.config.yaml`, `.yml`, or `.json`, then `config.yaml` in the current directory. Named files are searched upward to the repository root. Pass `--config <path>` or `API_LENS_CONFIG` to select a file. `--profile <name>` / `API_LENS_PROFILE` overlays a named profile. Precedence is schema defaults, file, profile, environment, then CLI flags. Run `api-lens config show` to inspect effective settings and `api-lens config validate [path]` to validate a config.
 
-| Environment variable   | Setting                               |
-| ---------------------- | ------------------------------------- |
-| `SF_LOGIN_URL`         | `org.loginUrl`                        |
-| `SF_API_VERSION`       | `org.apiVersion` (defaults to `61.0`) |
-| `API_LENS_FORMAT`      | `output.format`                       |
-| `API_LENS_VERBOSE`     | `output.verbose`                      |
-| `API_LENS_REPORT_FILE` | `output.reportFile`                   |
-| `API_LENS_MARKDOWN_REPORT_FILE` | `output.markdownReportFile`     |
+| Environment variable            | Setting                               |
+| ------------------------------- | ------------------------------------- |
+| `SF_LOGIN_URL`                  | `org.loginUrl`                        |
+| `SF_API_VERSION`                | `org.apiVersion` (defaults to `61.0`) |
+| `API_LENS_AUTH`                 | `org.auth` (`jwt` or `sf-cli`)        |
+| `API_LENS_METRICS`              | `metrics.enabled`                     |
+| `API_LENS_SOQL_DETAILS`         | `metrics.soqlDetails`                 |
+| `SF_TARGET_ORG`                 | `metrics.sfCli.targetOrg`             |
+| `API_LENS_FORMAT`               | `output.format`                       |
+| `API_LENS_VERBOSE`              | `output.verbose`                      |
+| `API_LENS_REPORT_FILE`          | `output.reportFile`                   |
+| `API_LENS_MARKDOWN_REPORT_FILE` | `output.markdownReportFile`           |
 
 Credential variables `SF_CONSUMER_KEY`, `SF_USERNAME`, and `SF_PRIVATE_KEY` remain environment-only. `NO_COLOR`, `CI`, `FORCE_COLOR`, and `API_LENS_ASCII` control terminal behavior.
 
 Config fields and defaults are defined by [`config.yaml`](./config.yaml) and [`api-lens.schema.json`](./api-lens.schema.json). Use `npm run schema` to regenerate the JSON Schema. `org.allowProduction` defaults to false and blocks production orgs. Write methods and extra response fields are disabled by default. Fixture queries must include `LIMIT` by default.
 
-The `org` section controls `loginUrl`, `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `root`, `include`, and `exclude`; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`, `markdown`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and thresholds.
+The `org` section controls `loginUrl`, `auth` (`jwt` or `sf-cli`), `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `root`, `include`, and `exclude`; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`, `markdown`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and response-time thresholds. Metrics are configured globally or in profiles, never per contract.
 
-CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured. JUnit reports are written as XML, Markdown reports as Markdown, and other report files as JSON. Set `output.markdownReportFile` to choose the Markdown export path and filename. When Markdown is selected without `markdownReportFile`, a unique filename such as `reports/api-lens-report_2026-11-30_12-30-45-123_v0.1.0_1234.md` is generated.
+CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--metrics`, `--no-metrics`, `--soql-details`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured. JUnit reports are written as XML, Markdown reports as Markdown, and other report files as JSON. Set `output.markdownReportFile` to choose the Markdown export path and filename. When Markdown is selected without `markdownReportFile`, a unique filename such as `reports/api-lens-report_2026-11-30_12-30-45-123_v0.1.0_1234.md` is generated.
+
+### Metrics
+
+Metrics are off by default. Set `metrics.enabled: true` or pass `--metrics`; `--no-metrics` explicitly disables them and overrides file, profile, and environment settings. `API_LENS_METRICS` is the environment equivalent. `config show` reports an explicitly typed metrics flag as `cli-flag` provenance.
+
+```yaml
+org:
+  auth: jwt # jwt (default) or sf-cli
+
+metrics:
+  enabled: true
+  source: sf-cli
+  required: false # true makes unavailable metrics a tool error (exit 2)
+  warnAtPercent: 80 # governor usage warning point, from 1 through 100
+  waitMs: 15000
+  deleteLogs: false
+  sfCli:
+    command: sf # executable or absolute path
+    session: bridge # bridge (default) or target-org
+    targetOrg: null # alias/username for target-org or org.auth: sf-cli
+    allowUserMismatch: false
+  thresholds:
+    cpuTimeMs: { warn: 5000, fail: 9000 }
+    soqlQueries: { warn: 50, fail: 90 }
+    heapBytes: {}
+```
+
+With `org.auth: jwt` and the default `session: bridge`, api-lens creates a private temporary Salesforce CLI data directory and imports its short-lived API token there. It passes the token using `SFDX_ACCESS_TOKEN`, which the installed CLI implementation accepts; current CLI help documents the synonymous `SF_ACCESS_TOKEN`. The token is never an argument or file. The directory is removed after the run and on SIGINT/SIGTERM. With `session: target-org`, api-lens compares the CLI org ID and username with the JWT session. A mismatch stops the run unless `allowUserMismatch: true`, which marks attribution as best-effort and emits a warning. With `org.auth: sf-cli`, api-lens uses the already authorized `SF_TARGET_ORG` and does not require the JWT credential variables. Salesforce CLI **2.136.8 or newer** is required when metrics, verbose SOQL tracing, or `sf-cli` authentication is used; this version introduced the supported `org auth show-access-token` command used because recent CLI versions redact tokens from `org display` output.
+
+Collected metrics include Apex server duration, CPU time, SOQL and DML counts, heap, callouts, and API usage from the endpoint response's `Sforce-Limit-Info` header. API usage is the organization-wide used/limit snapshot returned with the tested endpoint response, not a per-request count. The JSON report adds an optional `metrics` object after `warnings`; its stable keys are `status`, `reason`/`attribution`, `serverDurationMs`, `limits`, `apiRequests`, and `logId`. In verbose mode, the report also adds a top-level `soqlExecutions` array. Limit entries use `used`, `limit`, and `percent`; no percentage is emitted unless Salesforce supplied a limit. JUnit exposes values as testcase properties and writes metrics warnings to `<system-out>`. Markdown includes CPU, SOQL, DML, and heap columns when metrics exist. Machine-readable stdout remains a single JSON or JUnit document.
+
+`--verbose` or `output.verbose: true` only displays details already collected. Fixture SOQL is known from the existing fixture request and can be shown with its client-observed round-trip time. Apex-side SOQL requires a separate opt-in: set `metrics.soqlDetails: true`, `API_LENS_SOQL_DETAILS=true`, or pass `--soql-details`. This enables a short Apex debug trace and requires Salesforce CLI access; failure to collect SOQL details is soft when `metrics.enabled` is false. api-lens raises only the debug log's Database category to INFO to capture SOQL events. Query text is included in verbose reports, with values redacted for fields in `safety.redact` and credential patterns scrubbed. Salesforce retains the Apex log unless `metrics.deleteLogs: true`; that log can contain the original query literals even though api-lens redacts them in reports.
+
+Metrics failures are warnings unless `metrics.required: true`. They do not alter contract pass/fail by themselves. `metrics.thresholds` adds threshold-category warnings or failures and follows the existing `failOn` rules; `warnAtPercent` is a warning threshold. With `run.concurrency > 1`, attribution can be less reliable, so api-lens serializes the metrics trace/log lookup per user and marks collection as best-effort. Retry and repeat runs can also create multiple matching logs; ambiguous matches are reported unavailable instead of guessed.
+
+The metrics path uses Tooling API access to query/create/delete `DebugLevel` and `TraceFlag` records and query/read Apex logs. It never edits a TraceFlag it did not create; it only reuses an active flag whose existing debug level and log type already meet the collection requirements. Salesforce Help lists **API Enabled** for CLI Tooling API use and **View All Data** for viewing, retaining, or deleting debug logs. The connected user therefore needs API access plus the necessary Tooling API object permissions for trace/debug records. See Salesforce's [Tooling API TraceFlag reference](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/tooling-traceflag.html) and [debug log permission guidance](https://help.salesforce.com/s/articleView?id=code_monitoring_debug_logs.htm&language=en_US&type=5). In a connected-org validation, this workspace successfully queried ApexLog records and retrieved an Apex log; no permission-denied error was observed.
 
 Use a named profile to write a Markdown report to a stable, custom path:
 

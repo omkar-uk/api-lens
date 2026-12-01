@@ -18,6 +18,7 @@
 import { createPrivateKey } from 'crypto'; // Node.js crypto for PEM key parsing
 import { SignJWT } from 'jose'; // Jose library v6 for JWT signing
 import { z } from 'zod';
+import { redactSecrets } from '../report/sanitize.js';
 
 // ---------------------------------------------------------------------------
 // Configuration Types
@@ -146,7 +147,8 @@ async function exchangeJwtForToken(
     } catch (error) {
       if (attempt >= (options.retries ?? 0))
         throw new Error(
-          `Salesforce token request failed after ${options.timeoutMs ?? 30_000} ms: ${error instanceof Error ? error.message : String(error)}`
+          `Salesforce token request failed after ${options.timeoutMs ?? 30_000} ms: ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
+          { cause: error }
         );
       await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** attempt, 2000)));
       options.onRetry?.(attempt + 1);
@@ -158,7 +160,7 @@ async function exchangeJwtForToken(
     const errorText = await response.text();
     throw new Error(
       `Salesforce authentication failed: ${response.status} ${response.statusText}. ` +
-        `Response: ${errorText}`
+        `Response: ${redactSecrets(errorText)}`
     );
   }
 
@@ -175,7 +177,9 @@ async function exchangeJwtForToken(
   });
 
   if (!parsed.success) {
-    throw new Error(`Unexpected token response from Salesforce: ${parsed.error.message}`);
+    throw new Error(
+      `Unexpected token response from Salesforce: ${redactSecrets(parsed.error.message)}`
+    );
   }
 
   return parsed.data;

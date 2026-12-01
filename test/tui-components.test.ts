@@ -188,7 +188,7 @@ describe('progress and status', () => {
     state = applyValidationEvent(state, { type: 'phase:success', phase: 'contract', duration: 3 });
     const text = stripAnsi(renderStatus(state, context()).join('\n'));
     expect(text).toContain('RUNNING');
-    expect(text).toContain('1/10');
+    expect(text).toContain('1/12');
     expect(text).toContain('Cancel');
   });
 });
@@ -268,6 +268,41 @@ describe('result panel', () => {
     expect(text).toContain('Salesforce authentication');
     expect(text).toContain('Authentication failed');
     expect(text).toContain('exit code 2');
+  });
+
+  it('renders verbose SOQL query timing and wraps it in narrow terminals', () => {
+    const outcome: RunOutcome = {
+      kind: 'report',
+      contractFailure: false,
+      exitCode: 0,
+      report: {
+        spec_endpoint: '/services/apexrest/contacts',
+        endpoint_method: 'GET',
+        response_code: 200,
+        response_time: 142,
+        isValid: true,
+        errors: [],
+        warnings: [],
+        soqlExecutions: [
+          {
+            source: 'endpoint',
+            query: 'SELECT Id, Name FROM Account WHERE IsActive = true',
+            executionTimeMs: 3.5,
+            timing: 'server',
+            rows: 1,
+          },
+        ],
+        metrics: {
+          status: 'collected',
+        },
+      },
+    };
+    const lines = renderResultPanel(outcome, context({ width: 40, compact: true, verbose: true }));
+    const text = stripAnsi(lines.join('\n'));
+    expect(text).toContain('SOQL QUERIES');
+    expect(text).toContain('3.50 ms server');
+    expect(text).toContain('SELECT Id, Name FROM Account');
+    expectFits(lines, 40);
   });
 
   it('fits narrow widths', () => {

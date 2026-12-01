@@ -9,6 +9,7 @@
  */
 
 import { printReport } from '../report/index.js';
+import { safeDiagnostic } from '../report/sanitize.js';
 import type { ValidationEvent } from './events.js';
 import type { RunOutcome } from './events.js';
 
@@ -49,25 +50,25 @@ export interface ValidationPresenter {
 export class ConsolePresenter implements ValidationPresenter {
   constructor(private readonly options: PresentationOptions = {}) {}
 
-  start(_context: RunContext): void {
+  start(): void {
     // Nothing to initialise.
   }
 
-  emit(_event: ValidationEvent): void {
+  emit(): void {
     // Plain output is written eagerly by note()/diagnostic() instead.
   }
 
   note(message: string): void {
     if (!this.options.verbose) return;
     if (this.options.json) {
-      console.error(message);
+      console.error(safeDiagnostic(message));
     } else {
-      console.log(message);
+      console.log(safeDiagnostic(message));
     }
   }
 
   diagnostic(message: string): void {
-    console.error(message);
+    console.error(safeDiagnostic(message));
   }
 
   finish(outcome: RunOutcome): void {

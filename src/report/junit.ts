@@ -1,14 +1,70 @@
 import type { RunOutcome } from '../validation/events.js';
 
 function xml(value: string): string {
-  // eslint-disable-next-line no-control-regex
-  return value
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return (
+    value
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;')
+  );
+}
+
+function metricsProperties(outcome: Extract<RunOutcome, { kind: 'report' }>): string {
+  const metrics = outcome.report.metrics;
+  if (!metrics && !outcome.report.soqlExecutions?.length) return '';
+  const values: Array<[string, string | undefined]> = metrics
+    ? [
+        ['metrics.status', metrics.status],
+        ['metrics.reason', metrics.reason],
+        ['metrics.attribution', metrics.attribution],
+        ['metrics.serverDurationMs', metrics.serverDurationMs?.toString()],
+        ['metrics.cpuTimeMs.used', metrics.limits?.cpuTimeMs?.used.toString()],
+        ['metrics.cpuTimeMs.limit', metrics.limits?.cpuTimeMs?.limit?.toString()],
+        ['metrics.cpuTimeMs.percent', metrics.limits?.cpuTimeMs?.percent?.toString()],
+        ['metrics.soqlQueries.used', metrics.limits?.soqlQueries?.used.toString()],
+        ['metrics.soqlQueries.limit', metrics.limits?.soqlQueries?.limit?.toString()],
+        ['metrics.soqlQueries.percent', metrics.limits?.soqlQueries?.percent?.toString()],
+        ['metrics.dmlStatements.used', metrics.limits?.dmlStatements?.used.toString()],
+        ['metrics.dmlStatements.limit', metrics.limits?.dmlStatements?.limit?.toString()],
+        ['metrics.dmlStatements.percent', metrics.limits?.dmlStatements?.percent?.toString()],
+        ['metrics.heapBytes.used', metrics.limits?.heapBytes?.used.toString()],
+        ['metrics.heapBytes.limit', metrics.limits?.heapBytes?.limit?.toString()],
+        ['metrics.heapBytes.percent', metrics.limits?.heapBytes?.percent?.toString()],
+        ['metrics.apiRequests.used', metrics.apiRequests?.used.toString()],
+        ['metrics.apiRequests.limit', metrics.apiRequests?.limit.toString()],
+        ['metrics.apiRequests.remaining', metrics.apiRequests?.remaining?.toString()],
+        ['metrics.logId', metrics.logId],
+      ]
+    : [];
+  outcome.report.soqlExecutions?.forEach((execution, index) => {
+    const prefix = `soqlExecutions.${index + 1}`;
+    values.push(
+      [`${prefix}.source`, execution.source],
+      [`${prefix}.label`, execution.label],
+      [`${prefix}.query`, execution.query],
+      [`${prefix}.executionTimeMs`, execution.executionTimeMs?.toString()],
+      [`${prefix}.timing`, execution.timing],
+      [`${prefix}.rows`, execution.rows?.toString()],
+      [`${prefix}.truncated`, execution.truncated?.toString()]
+    );
+  });
+  const properties = values
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .map(([name, value]) => `<property name="${xml(name)}" value="${xml(value)}"/>`)
+    .join('');
+  return properties ? `<properties>${properties}</properties>` : '';
+}
+
+function metricsSystemOut(outcome: Extract<RunOutcome, { kind: 'report' }>): string {
+  const warnings = outcome.report.warnings.filter(
+    (warning) => warning.category === 'metrics' || warning.field.startsWith('metrics.')
+  );
+  if (warnings.length === 0) return '';
+  return `<system-out>${xml(warnings.map((warning) => `${warning.field}: ${warning.message}`).join('\n'))}</system-out>`;
 }
 
 export function renderJUnit(outcomes: readonly { name: string; outcome: RunOutcome }[]): string {
@@ -32,6 +88,8 @@ export function renderJUnit(outcomes: readonly { name: string; outcome: RunOutco
               `<failure message="${xml(error.message)}" type="${xml(error.category ?? 'schema')}">${xml(`${error.field}: ${error.message}`)}</failure>`
           )
           .join('');
+      if (outcome.kind === 'report')
+        content = `${metricsProperties(outcome)}${content}${metricsSystemOut(outcome)}`;
       return `<testcase name="${xml(name)}" time="${time.toFixed(3)}">${content}</testcase>`;
     })
     .join('');

@@ -10,10 +10,26 @@ import type { ValidationReport } from '../report/index.js';
 import type { ResponseEvaluation } from '../validation/evaluate.js';
 import type { RunOutcome, ValidationEvent } from '../validation/events.js';
 import { ConsolePresenter, type ValidationPresenter } from '../validation/presenter.js';
-import { bindVariables, buildReport, callEndpoint, checkResponse } from './validate-steps.js';
+import {
+  bindVariables,
+  buildReport,
+  callEndpoint,
+  checkResponse,
+  collectMetrics,
+  prepareMetrics,
+  type MetricsRuntime,
+} from './validate-steps.js';
 import type { RuntimeConfig } from '../config/resolve.js';
 import { ConfigSchema } from '../config/schema.js';
 import { redactFields } from '../report/sanitize.js';
+import { createSfRunner, type SfRunner } from '../sfcli/runner.js';
+import {
+  assertSfCliUsable,
+  resolveSessionPlan,
+  type SessionPlan,
+  type SfPreflight,
+} from '../sfcli/session.js';
+import { SfMetricsCollector, type MetricsCollector } from '../sfcli/metrics.js';
 
 // ---------------------------------------------------------------------------
 // Options
@@ -31,6 +47,10 @@ export interface ValidateOptions {
    * terminal is interactive.
    */
   presenter?: ValidationPresenter;
+  /** Injectable Salesforce CLI boundary used by metrics and sf-cli auth. */
+  sfRunner?: SfRunner;
+  sfPreflight?: SfPreflight;
+  metricsCollector?: MetricsCollector;
 }
 
 // ---------------------------------------------------------------------------
@@ -46,6 +66,8 @@ interface ValidateInit {
   config: RuntimeConfig;
   /** Salesforce REST API version, for example "61.0". */
   apiVersion: string | undefined;
+  sessionPlan: SessionPlan;
+  metricsRuntime: MetricsRuntime;
 }
 
 const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, ValidateInit>()
@@ -55,8 +77,10 @@ const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, Valid
   .then(checkRoute)
   .then(authenticate)
   .then(fetchSoqlFixtures)
+  .then(prepareMetrics)
   .then(bindVariables)
   .then(callEndpoint)
+  .then(collectMetrics)
   .then(checkResponse)
   .then(buildReport);
 
@@ -79,7 +103,8 @@ export async function validateCommand(
       executeValidation(
         contractFile,
         presenter,
-        options.config ?? ConfigSchema.parse({ schemaVersion: 1 })
+        options.config ?? ConfigSchema.parse({ schemaVersion: 1 }),
+        options
       ),
     crashed: (message): RunOutcome => ({
       kind: 'error',
@@ -93,15 +118,33 @@ export async function validateCommand(
 async function executeValidation(
   contractFile: string,
   presenter: ValidationPresenter,
-  config: RuntimeConfig
+  config: RuntimeConfig,
+  options: ValidateOptions
 ): Promise<RunOutcome> {
   const reporter = createSafeReporter<ValidationPhase, ValidationEvent>(presenter);
   reporter.emit({ type: 'run:start', contractFile });
-
-  const result = await validatePipeline.run(
-    { contractFile, apiVersion: config.org.apiVersion, config },
-    reporter
-  );
+  const sfRunner = options.sfRunner ?? createSfRunner(config.metrics.sfCli.command);
+  const preflight = options.sfPreflight ?? (await assertSfCliUsable(config, sfRunner));
+  const sessionPlan = await resolveSessionPlan(config, sfRunner, preflight);
+  const metricsRuntime: MetricsRuntime = {
+    collector: options.metricsCollector ?? new SfMetricsCollector(sfRunner, config),
+  };
+  let result;
+  try {
+    result = await validatePipeline.run(
+      {
+        contractFile,
+        apiVersion: config.org.apiVersion,
+        config,
+        sessionPlan,
+        metricsRuntime,
+      },
+      reporter
+    );
+  } finally {
+    if (metricsRuntime.context)
+      await metricsRuntime.collector.cleanup(metricsRuntime.context).catch(() => undefined);
+  }
 
   if (!result.ok) {
     if ('skipped' in result)

@@ -23,11 +23,9 @@ import type { ErrorObject } from 'ajv';
 // AJV is a CommonJS package; use createRequire for compatibility with ESM + nodenext.
 // The CJS module exports { default: AjvClass, Ajv: AjvClass, ... }
 const _require = createRequire(import.meta.url);
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-require-imports
 const AjvModule = _require('ajv') as {
   default: new (opts: Record<string, unknown>) => AjvInstance;
 };
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-require-imports
 const addFormatsModule = _require('ajv-formats') as { default: (ajv: AjvInstance) => void };
 
 interface AjvInstance {

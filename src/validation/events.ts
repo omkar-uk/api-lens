@@ -40,8 +40,10 @@ export const PIPELINE_PHASES: readonly PhaseDefinition[] = [
   { id: 'route', label: 'Verify endpoint and HTTP method', heading: 'ROUTE' },
   { id: 'authentication', label: 'Salesforce authentication', heading: 'AUTHENTICATION' },
   { id: 'fixtures', label: 'Fetch SOQL fixtures', heading: 'FIXTURE RETRIEVAL' },
+  { id: 'prepare-metrics', label: 'Prepare Salesforce metrics', heading: 'METRICS PREPARATION' },
   { id: 'variables', label: 'Resolve request variables', heading: 'REQUEST PREPARATION' },
   { id: 'request', label: 'Execute Apex REST request', heading: 'APEX REST REQUEST' },
+  { id: 'collect-metrics', label: 'Collect Salesforce metrics', heading: 'METRICS COLLECTION' },
   { id: 'response-validation', label: 'Validate response schema', heading: 'RESPONSE VALIDATION' },
   { id: 'report', label: 'Generate report', heading: 'REPORT' },
 ] as const;
@@ -70,6 +72,15 @@ export type ValidationEvent =
       type: 'validation:complete';
       passed: boolean;
       errorCount: number;
+    }
+  | {
+      type: 'metrics:complete';
+      status: 'collected' | 'unavailable';
+      reason?: string;
+      cpuTimeMs?: number;
+      soqlQueries?: number;
+      dmlStatements?: number;
+      heapBytes?: number;
     };
 
 export type ValidationEventType = ValidationEvent['type'];

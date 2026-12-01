@@ -6,6 +6,7 @@ import { STATUS_CODES } from 'node:http';
 import type { RunOutcome } from '../../validation/events.js';
 import { phaseLabel } from '../../validation/events.js';
 import { safeDiagnostic } from '../../report/sanitize.js';
+import type { EndpointMetricLimit, EndpointMetrics, SoqlExecution } from '../../report/index.js';
 import {
   GUTTER,
   sectionHeading,
@@ -137,6 +138,18 @@ function renderReportOutcome(
     lines.push(...renderValidationErrors(report.warnings, context));
   }
 
+  if (report.metrics) {
+    lines.push('');
+    lines.push(sectionHeading(context, 'Metrics'));
+    lines.push(...renderMetrics(report.metrics, context));
+  }
+
+  if (context.verbose && report.soqlExecutions?.length) {
+    lines.push('');
+    lines.push(sectionHeading(context, 'SOQL queries'));
+    lines.push(...renderSoqlExecutions(report.soqlExecutions, context));
+  }
+
   if (context.verbose) {
     if (outcome.requestBody !== undefined) {
       lines.push('');
@@ -150,6 +163,77 @@ function renderReportOutcome(
     }
   }
 
+  return lines;
+}
+
+function formatLimit(value: EndpointMetricLimit | undefined, unit: string): string | undefined {
+  if (!value) return undefined;
+  const used = `${value.used.toLocaleString()} ${unit}`;
+  if (value.limit === undefined) return used;
+  const percent = value.percent === undefined ? '' : ` (${value.percent.toFixed(1)}%)`;
+  return `${used} / ${value.limit.toLocaleString()} ${unit}${percent}`;
+}
+
+function renderMetrics(metrics: EndpointMetrics, context: ViewContext): string[] {
+  if (metrics.status === 'unavailable')
+    return wrapText(
+      `Unavailable: ${sanitizeUntrusted(metrics.reason ?? 'metrics could not be collected')}`,
+      Math.max(12, context.width - GUTTER.length)
+    ).map((line) => `${GUTTER}${context.theme.warning(line)}`);
+
+  const rows: Array<[string, string | undefined]> = [
+    [
+      'Server time',
+      metrics.serverDurationMs === undefined
+        ? undefined
+        : `${metrics.serverDurationMs.toFixed(0)} ms`,
+    ],
+    ['CPU', formatLimit(metrics.limits?.cpuTimeMs, 'ms')],
+    ['SOQL', formatLimit(metrics.limits?.soqlQueries, 'queries')],
+    ['DML', formatLimit(metrics.limits?.dmlStatements, 'statements')],
+    ['Heap', formatLimit(metrics.limits?.heapBytes, 'bytes')],
+    [
+      'API requests',
+      metrics.apiRequests
+        ? `${metrics.apiRequests.used}/${metrics.apiRequests.limit} used, ${metrics.apiRequests.remaining} remaining`
+        : undefined,
+    ],
+  ];
+  const lines: string[] = [];
+  for (const [label, value] of rows)
+    if (value !== undefined) lines.push(metric(context, label, value, context.theme.secondary));
+  if (metrics.attribution && metrics.attribution !== 'exact')
+    lines.push(metric(context, 'Attribution', metrics.attribution, context.theme.warning));
+  return lines;
+}
+
+function renderSoqlExecutions(
+  executions: readonly SoqlExecution[],
+  context: ViewContext
+): string[] {
+  const maxWidth = Math.max(12, context.width - GUTTER.length);
+  const lines: string[] = [];
+  executions.forEach((execution, index) => {
+    const source =
+      execution.source === 'fixture'
+        ? `fixture${execution.label ? ` ${execution.label}` : ''}`
+        : 'endpoint';
+    const queryLabel = `${source}${execution.truncated ? ' [truncated]' : ''}`;
+    const duration =
+      execution.executionTimeMs === undefined
+        ? 'time unavailable'
+        : `${execution.executionTimeMs.toFixed(2)} ms ${execution.timing === 'server' ? 'server' : 'round-trip'}`;
+    const rows = execution.rows === undefined ? '' : `, ${execution.rows} rows`;
+    const heading = `${index + 1}. ${queryLabel}: ${duration}${rows}`;
+    lines.push(
+      ...wrapText(heading, maxWidth).map((line) => `${GUTTER}${context.theme.secondary(line)}`)
+    );
+    lines.push(
+      ...wrapText(sanitizeUntrusted(execution.query), Math.max(12, maxWidth - 2)).map(
+        (line) => `${GUTTER}  ${context.theme.muted(line)}`
+      )
+    );
+  });
   return lines;
 }
 

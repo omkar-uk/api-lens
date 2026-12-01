@@ -12,7 +12,7 @@
  */
 
 import type { ValidationError } from '../report/index.js';
-import { validateResponse, type ResponseValidationResult } from '../validator/schema.js';
+import { validateResponse } from '../validator/schema.js';
 
 export type ResponseEvaluation =
   | { valid: true; warnings?: ValidationError[] }

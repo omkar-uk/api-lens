@@ -1,0 +1,3 @@
+# Validation reports are generated data, not source files.
+reports/**/*.json
+reports/**/*.md

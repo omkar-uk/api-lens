@@ -83,6 +83,34 @@ describe('fetchFixtures', () => {
     expect(result).toEqual({ contactId: '003XXXXXXXXXXXX' });
   });
 
+  it('reports fixture SOQL elapsed time and returned rows to an optional callback', async () => {
+    const record = { Id: '001000000000001AAA' };
+    globalThis.fetch = mockFetch({
+      ok: true,
+      status: 200,
+      body: JSON.stringify(makeSoqlResponse([record])),
+    });
+    const onQuery = vi.fn();
+
+    await fetchFixtures(
+      { accountId: { soql: 'SELECT Id FROM Account LIMIT 1', field: 'Id' } },
+      BASE_CONFIG,
+      undefined,
+      onQuery
+    );
+
+    expect(onQuery).toHaveBeenCalledOnce();
+    expect(onQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fixture: 'accountId',
+        query: 'SELECT Id FROM Account LIMIT 1',
+        rows: 1,
+        completed: true,
+      })
+    );
+    expect(onQuery.mock.calls[0]?.[0].elapsedMs).toEqual(expect.any(Number));
+  });
+
   it('throws NoTestDataError when SOQL returns 0 records', async () => {
     globalThis.fetch = mockFetch({
       ok: true,
@@ -243,6 +271,7 @@ describe('callApexRest', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
+      headers: new Headers({ 'Sforce-Limit-Info': 'api-usage=1234/5000; api-bursts=1/750' }),
       text: () => Promise.resolve(responseBody),
     });
 
@@ -252,6 +281,18 @@ describe('callApexRest', () => {
     expect(result.body).toBe(responseBody);
     expect(typeof result.responseTime).toBe('number');
     expect(result.responseTime).toBeGreaterThanOrEqual(0);
+    expect(result.apiUsage).toEqual({ used: 1234, limit: 5000 });
+  });
+
+  it('omits API usage when the Salesforce response header is missing or malformed', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Sforce-Limit-Info': 'api-bursts=1/750' }),
+      text: () => Promise.resolve('{}'),
+    });
+    await expect(callApexRest(BASE)).resolves.toMatchObject({ statusCode: 200 });
+    await expect(callApexRest(BASE)).resolves.not.toHaveProperty('apiUsage');
   });
 
   it('sends a JSON body for POST requests', async () => {

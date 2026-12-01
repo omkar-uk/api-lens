@@ -1,3 +1,5 @@
+import { redactSecrets } from '../report/sanitize.js';
+
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactSecrets(error instanceof Error ? error.message : String(error));
 }

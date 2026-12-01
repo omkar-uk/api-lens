@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+
+/* eslint-disable no-control-regex */
 import { LiveRegion } from '../src/tui/renderer.js';
 import { visibleWidth } from '../src/tui/text.js';
 

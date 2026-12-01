@@ -8,7 +8,9 @@
  * implementation so CJK, emoji and combining marks do not break alignment.
  */
 
-// eslint-disable-next-line no-control-regex
+import { redactSecrets } from '../report/sanitize.js';
+
+/* eslint-disable no-control-regex */
 const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** Remove ANSI CSI sequences. */
@@ -17,7 +19,6 @@ export function stripAnsi(text: string): string {
 }
 
 /** True when the string contains a control character that could corrupt a layout. */
-// eslint-disable-next-line no-control-regex
 const UNSAFE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
 /**
@@ -26,7 +27,7 @@ const UNSAFE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
  * This prevents response bodies from injecting escape sequences into the UI.
  */
 export function sanitizeUntrusted(text: string): string {
-  return stripAnsi(text).replace(UNSAFE_CONTROL, '').replace(/\r\n?/g, '\n');
+  return redactSecrets(stripAnsi(text).replace(UNSAFE_CONTROL, '').replace(/\r\n?/g, '\n'));
 }
 
 const ZERO_WIDTH = new Set([

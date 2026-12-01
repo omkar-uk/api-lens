@@ -147,8 +147,10 @@ describe('validation lifecycle events', () => {
       'route',
       'authentication',
       'fixtures',
+      'prepare-metrics',
       'variables',
       'request',
+      'collect-metrics',
       'response-validation',
       'report',
     ]);

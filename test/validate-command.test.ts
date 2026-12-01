@@ -293,6 +293,7 @@ describe('validateCommand', () => {
     expect(vi.mocked(fetchFixtures)).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ apiVersion: '61.0' }),
+      expect.any(Function),
       expect.any(Function)
     );
   });

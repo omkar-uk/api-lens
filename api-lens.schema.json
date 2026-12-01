@@ -12,6 +12,11 @@
           "type": "string",
           "format": "uri"
         },
+        "auth": {
+          "default": "jwt",
+          "type": "string",
+          "enum": ["jwt", "sf-cli"]
+        },
         "apiVersion": {
           "default": "61.0",
           "type": "string",
@@ -198,6 +203,11 @@
                 "type": "string",
                 "format": "uri"
               },
+              "auth": {
+                "default": "jwt",
+                "type": "string",
+                "enum": ["jwt", "sf-cli"]
+              },
               "apiVersion": {
                 "default": "61.0",
                 "type": "string",
@@ -354,6 +364,105 @@
             },
             "additionalProperties": false
           },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "soqlDetails": { "type": "boolean" },
+              "source": { "type": "string", "enum": ["sf-cli"] },
+              "required": { "type": "boolean" },
+              "warnAtPercent": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "waitMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "deleteLogs": { "type": "boolean" },
+              "sfCli": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "default": "sf",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "session": {
+                    "default": "bridge",
+                    "type": "string",
+                    "enum": ["bridge", "target-org"]
+                  },
+                  "targetOrg": {
+                    "default": null,
+                    "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                  },
+                  "allowUserMismatch": { "default": false, "type": "boolean" }
+                },
+                "additionalProperties": false
+              },
+              "thresholds": {
+                "type": "object",
+                "properties": {
+                  "cpuTimeMs": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "warn": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "fail": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "soqlQueries": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "warn": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "fail": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "heapBytes": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "warn": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "fail": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
           "failOn": {
             "default": ["schema", "status", "threshold"],
             "type": "array",
@@ -367,9 +476,104 @@
       }
     },
     "metrics": {
+      "default": {},
       "type": "object",
-      "propertyNames": { "type": "string" },
-      "additionalProperties": {}
+      "properties": {
+        "enabled": { "default": false, "type": "boolean" },
+        "soqlDetails": { "default": false, "type": "boolean" },
+        "source": { "default": "sf-cli", "type": "string", "enum": ["sf-cli"] },
+        "required": { "default": false, "type": "boolean" },
+        "warnAtPercent": {
+          "default": 80,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "waitMs": {
+          "default": 15000,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "deleteLogs": { "default": false, "type": "boolean" },
+        "sfCli": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "command": { "default": "sf", "type": "string", "minLength": 1 },
+            "session": {
+              "default": "bridge",
+              "type": "string",
+              "enum": ["bridge", "target-org"]
+            },
+            "targetOrg": {
+              "default": null,
+              "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+            },
+            "allowUserMismatch": { "default": false, "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "thresholds": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "cpuTimeMs": {
+              "default": {},
+              "type": "object",
+              "properties": {
+                "warn": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "fail": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
+            },
+            "soqlQueries": {
+              "default": {},
+              "type": "object",
+              "properties": {
+                "warn": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "fail": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
+            },
+            "heapBytes": {
+              "default": {},
+              "type": "object",
+              "properties": {
+                "warn": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "fail": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     },
     "generate": {
       "type": "object",

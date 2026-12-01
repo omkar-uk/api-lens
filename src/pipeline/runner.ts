@@ -53,7 +53,11 @@ export type PipelineResult<P extends string, Ctx> =
   | { ok: false; skipped: true; reason: string };
 
 export class SkipPipelineError extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    /** Continue with following phases when this is a conditional step skip. */
+    readonly continuePipeline = false
+  ) {
     super(reason);
   }
 }
@@ -113,7 +117,8 @@ export class Pipeline<P extends string, E, Init extends object, Ctx extends obje
       } catch (error: unknown) {
         if (error instanceof SkipPipelineError) {
           reporter.emit({ type: 'phase:skip', phase: step.phase } as E);
-          return { ok: false, skipped: true, reason: error.reason };
+          if (!error.continuePipeline) return { ok: false, skipped: true, reason: error.reason };
+          continue;
         }
         const message = step.failure(error, context);
         reporter.emit({

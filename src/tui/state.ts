@@ -34,6 +34,15 @@ export interface ValidationSummary {
   errorCount: number;
 }
 
+export interface MetricsSummary {
+  status: 'collected' | 'unavailable';
+  reason?: string;
+  cpuTimeMs?: number;
+  soqlQueries?: number;
+  dmlStatements?: number;
+  heapBytes?: number;
+}
+
 export type RunStatus = 'idle' | 'running' | 'completed';
 
 export interface UiState {
@@ -44,6 +53,7 @@ export interface UiState {
   activePhase?: ValidationPhase | undefined;
   request?: RequestSummary | undefined;
   validation?: ValidationSummary | undefined;
+  metrics?: MetricsSummary | undefined;
   outcome?: RunOutcome | undefined;
   /** Startup reveal progress: 0 is the first frame, 2 is fully revealed. */
   startupFrame: number;
@@ -153,6 +163,19 @@ export function applyValidationEvent(state: UiState, event: ValidationEvent): Ui
         validation: {
           passed: event.passed,
           errorCount: event.errorCount,
+        },
+      };
+
+    case 'metrics:complete':
+      return {
+        ...state,
+        metrics: {
+          status: event.status,
+          ...(event.reason !== undefined ? { reason: event.reason } : {}),
+          ...(event.cpuTimeMs !== undefined ? { cpuTimeMs: event.cpuTimeMs } : {}),
+          ...(event.soqlQueries !== undefined ? { soqlQueries: event.soqlQueries } : {}),
+          ...(event.dmlStatements !== undefined ? { dmlStatements: event.dmlStatements } : {}),
+          ...(event.heapBytes !== undefined ? { heapBytes: event.heapBytes } : {}),
         },
       };
 

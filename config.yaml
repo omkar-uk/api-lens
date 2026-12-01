@@ -3,8 +3,27 @@ schemaVersion: 1
 
 org:
   loginUrl: https://test.salesforce.com
+  auth: jwt
   apiVersion: '61.0'
   allowProduction: true
+
+metrics:
+  enabled: false
+  soqlDetails: false
+  source: sf-cli
+  required: false
+  warnAtPercent: 80
+  waitMs: 15000
+  deleteLogs: false
+  sfCli:
+    command: sf
+    session: bridge
+    targetOrg: null
+    allowUserMismatch: false
+  thresholds:
+    cpuTimeMs: {}
+    soqlQueries: {}
+    heapBytes: {}
 
 contracts:
   include: ['src/**/*.contract.yaml']
@@ -32,6 +51,8 @@ safety:
 output:
   format: auto
   reportFile: reports/api-lens.json
+  verbose: true
+  ui: true
 
 failOn: [schema, status, threshold]
 

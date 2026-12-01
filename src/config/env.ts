@@ -8,6 +8,31 @@ export function environmentLayer(env: NodeJS.ProcessEnv): Record<string, unknown
     if (env[name] !== undefined && env[name] !== '') {
       output['org'] = { ...(output['org'] as object | undefined), [key]: env[name] };
     }
+  if (env['API_LENS_AUTH'] !== undefined && env['API_LENS_AUTH'] !== '')
+    output['org'] = { ...(output['org'] as object | undefined), auth: env['API_LENS_AUTH'] };
+  if (env['SF_TARGET_ORG'] !== undefined && env['SF_TARGET_ORG'] !== '')
+    output['metrics'] = {
+      ...(output['metrics'] as object | undefined),
+      sfCli: { targetOrg: env['SF_TARGET_ORG'] },
+    };
+  if (env['API_LENS_METRICS'] !== undefined && env['API_LENS_METRICS'] !== '') {
+    const value = env['API_LENS_METRICS'].toLowerCase();
+    if (!['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'].includes(value))
+      throw new Error('API_LENS_METRICS: invalid boolean value');
+    output['metrics'] = {
+      ...(output['metrics'] as object | undefined),
+      enabled: !['false', '0', 'no', 'off'].includes(value),
+    };
+  }
+  if (env['API_LENS_SOQL_DETAILS'] !== undefined && env['API_LENS_SOQL_DETAILS'] !== '') {
+    const value = env['API_LENS_SOQL_DETAILS'].toLowerCase();
+    if (!['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'].includes(value))
+      throw new Error('API_LENS_SOQL_DETAILS: invalid boolean value');
+    output['metrics'] = {
+      ...(output['metrics'] as object | undefined),
+      soqlDetails: !['false', '0', 'no', 'off'].includes(value),
+    };
+  }
   if (env['API_LENS_FORMAT'] !== undefined && env['API_LENS_FORMAT'] !== '')
     output['output'] = { format: env['API_LENS_FORMAT'] };
   if (env['API_LENS_REPORT_FILE'] !== undefined && env['API_LENS_REPORT_FILE'] !== '')

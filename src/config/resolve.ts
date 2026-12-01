@@ -1,12 +1,9 @@
 import { resolve, dirname } from 'node:path';
 import { loadYaml } from './yaml-loader.js';
 import { z } from 'zod';
-import { ConfigSchema, type Config } from './schema.js';
+import { ConfigSchema, ConfigSchemaBase, type Config } from './schema.js';
 
-export type ResolvedConfig = Omit<
-  Config,
-  'profiles' | 'metrics' | 'generate' | 'diff' | 'explain'
-> & {
+export type ResolvedConfig = Omit<Config, 'profiles' | 'generate' | 'diff' | 'explain'> & {
   configPath?: string;
   activeProfile?: string;
   provenance: Record<string, string>;
@@ -23,6 +20,7 @@ export type RuntimeConfig = Pick<
   | 'safety'
   | 'output'
   | 'failOn'
+  | 'metrics'
 >;
 interface Input {
   cwd: string;
@@ -37,7 +35,13 @@ interface Input {
 export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig> {
   let file: Record<string, unknown> = {};
   if (input.path) file = await loadYaml<Record<string, unknown>>(input.path);
-  const parsed = parseConfig(input.schema, input.path, input.path ? file : { schemaVersion: 1 });
+  // Validate each declared profile before selecting it, but defer cross-field
+  // checks until after profile merging (the target org may come from a profile).
+  const parsed = parseConfig(
+    ConfigSchemaBase,
+    input.path,
+    input.path ? file : { schemaVersion: 1 }
+  );
   const profiles = file['profiles'] as Record<string, unknown> | undefined;
   const profileName =
     input.profile ??
@@ -64,6 +68,8 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     color: ['output', 'color'],
     ascii: ['output', 'ascii'],
     inspect: ['output', 'inspect'],
+    metrics: ['metrics', 'enabled'],
+    soqlDetails: ['metrics', 'soqlDetails'],
   };
   for (const [name, value] of Object.entries(input.flags)) {
     const destination = mapping[name];
@@ -93,14 +99,11 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
         mark(child, prefix, base ? `${base}.${key}` : key);
     } else provenance[base] = prefix;
   };
-  const {
-    profiles: _unusedProfiles,
-    metrics: _metrics,
-    generate: _generate,
-    diff: _diff,
-    explain: _explain,
-    ...configValues
-  } = validated;
+  const { profiles: droppedProfiles, generate, diff, explain, ...configValues } = validated;
+  void droppedProfiles;
+  void generate;
+  void diff;
+  void explain;
   mark(configValues, 'default');
   const markLayer = (value: unknown, prefix: string, base = ''): void => {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -108,7 +111,8 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
         markLayer(child, prefix, base ? `${base}.${key}` : key);
     } else provenance[base] = prefix;
   };
-  const { profiles: _profiles, ...fileWithoutProfiles } = file;
+  const fileWithoutProfiles = { ...file };
+  delete fileWithoutProfiles['profiles'];
   markLayer(fileWithoutProfiles, 'file');
   if (typeof profileName === 'string') markLayer(profiles?.[profileName], `profile:${profileName}`);
   const envSources: Record<string, string> = {
@@ -118,6 +122,10 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     'output.verbose': 'API_LENS_VERBOSE',
     'output.reportFile': 'API_LENS_REPORT_FILE',
     'output.markdownReportFile': 'API_LENS_MARKDOWN_REPORT_FILE',
+    'org.auth': 'API_LENS_AUTH',
+    'metrics.enabled': 'API_LENS_METRICS',
+    'metrics.soqlDetails': 'API_LENS_SOQL_DETAILS',
+    'metrics.sfCli.targetOrg': 'SF_TARGET_ORG',
   };
   for (const [leaf, variable] of Object.entries(envSources)) {
     if (leafValue(input.env, leaf) !== undefined) provenance[leaf] = `env:${variable}`;
@@ -130,11 +138,15 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     'output.color': '--no-color',
     'output.ascii': '--ascii',
     'output.inspect': '--inspect',
+    'metrics.enabled': '--metrics',
+    'metrics.soqlDetails': '--soql-details',
   };
   for (const [leaf, flag] of Object.entries(flagSources)) {
     if (leafValue(flags, leaf) !== undefined)
       provenance[leaf] =
-        `flag:${leaf === 'output.format' && input.flags['json'] === true ? '--json' : flag}`;
+        leaf === 'metrics.enabled'
+          ? 'cli-flag'
+          : `flag:${leaf === 'output.format' && input.flags['json'] === true ? '--json' : flag}`;
   }
   const freeze = (value: unknown): void => {
     if (value && typeof value === 'object') {
@@ -156,7 +168,7 @@ function parseConfig(schema: Input['schema'], path: string | undefined, value: u
     return schema.parse(value);
   } catch (error) {
     if (error instanceof z.ZodError)
-      throw new Error(`${path ?? 'config'}: ${z.prettifyError(error)}`);
+      throw new Error(`${path ?? 'config'}: ${z.prettifyError(error)}`, { cause: error });
     throw error;
   }
 }

@@ -18,6 +18,9 @@ import { renderMarkdown } from './report/markdown.js';
 import type { RunOutcome } from './validation/events.js';
 import type { ValidationPresenter } from './validation/presenter.js';
 import { ConsolePresenter } from './validation/presenter.js';
+import { createSfRunner } from './sfcli/runner.js';
+import { assertSfCliUsable } from './sfcli/session.js';
+import { safeDiagnostic } from './report/sanitize.js';
 
 export { ExitCode } from './constants.js';
 
@@ -30,11 +33,17 @@ configCommand
   .option('--json')
   .option('--config <path>')
   .option('--profile <name>')
-  .action(async (options) => {
+  .option('--metrics', 'Show the resolved config with metrics enabled')
+  .option('--no-metrics', 'Show the resolved config with metrics disabled')
+  .action(async (options, command) => {
     try {
       const config = await resolveConfig({
         cwd: process.cwd(),
-        flags: { config: options.config, profile: options.profile },
+        flags: {
+          config: options.config,
+          profile: options.profile,
+          metrics: command.getOptionValueSource('metrics') === 'cli' ? options.metrics : undefined,
+        },
         env: process.env,
       });
       console.log(
@@ -97,13 +106,16 @@ program
   .option('--config <path>', 'Configuration file')
   .option('--profile <name>', 'Configuration profile')
   .option('--format <format>', 'Output format (auto, table, json, junit, markdown)')
-  .option('-v, --verbose', 'Enable detailed logging (default: false)')
+  .option('-v, --verbose', 'Enable detailed output (default: false)')
   .option('--json', 'Output results in JSON format (default: false)')
   .option('--no-ui', 'Disable the interactive terminal interface (default: enabled on TTY)')
   .option('--no-animation', 'Disable spinner and reveal animations (default: enabled on TTY)')
   .option('--no-color', 'Disable ANSI colours (default: enabled on TTY)')
   .option('--ascii', 'Use ASCII symbols instead of Unicode (default: auto-detected)')
   .option('--inspect', 'Browse validation errors interactively after a failure (default: false)')
+  .option('--metrics', 'Collect Salesforce CLI metrics for endpoint requests')
+  .option('--no-metrics', 'Disable Salesforce CLI metrics for endpoint requests')
+  .option('--soql-details', 'Collect Apex-side SOQL details from a Salesforce debug log')
   .addHelpText(
     'after',
     `
@@ -112,17 +124,22 @@ Examples:
   $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --verbose --no-ui
   $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --json
 
-Required environment variables (or .env):
+JWT authentication environment variables (required only when org.auth: jwt):
   SF_CONSUMER_KEY   Connected / External Client App consumer key
   SF_USERNAME       Salesforce integration username
   SF_PRIVATE_KEY    RSA private key in PEM format
+  API_LENS_AUTH     Optional login mode: jwt (default) or sf-cli
+  SF_TARGET_ORG     Required for target-org metrics sessions or org.auth: sf-cli
+  --metrics         Enable Salesforce CLI endpoint metrics
+  --no-metrics      Disable metrics, overriding config and environment
+  --soql-details    Opt in to org trace-flag setup to collect Apex SOQL query details
   SF_API_VERSION    Optional Salesforce REST API version override (default: 61.0)
   SF_LOGIN_URL      Optional login URL override (default: https://test.salesforce.com)
 
 Exit codes:
   0  All contract checks passed
   1  Response failed OpenAPI schema validation
-  2  Tool error (invalid config, auth failure, missing test data, or network error)`
+  2  Tool error (invalid config, auth failure, missing test data, network error, or required metrics unavailable)`
   )
   .action(async (contractFiles: string[], options, command) => {
     try {
@@ -140,6 +157,9 @@ Exit codes:
           color: command.getOptionValueSource('color') === 'cli' ? options.color : undefined,
           ascii: command.getOptionValueSource('ascii') === 'cli' ? options.ascii : undefined,
           inspect: command.getOptionValueSource('inspect') === 'cli' ? options.inspect : undefined,
+          metrics: command.getOptionValueSource('metrics') === 'cli' ? options.metrics : undefined,
+          soqlDetails:
+            command.getOptionValueSource('soqlDetails') === 'cli' ? options.soqlDetails : undefined,
         },
         env: process.env,
       });
@@ -155,6 +175,8 @@ Exit codes:
       files.sort();
       if (files.length === 0)
         throw new Error('No contract files matched the configured include patterns.');
+      const sfRunner = createSfRunner(config.metrics.sfCli.command);
+      const sfPreflight = await assertSfCliUsable(config, sfRunner);
       const colorDisabled = output.color === false;
       const mode = resolveUiMode({
         ui:
@@ -191,6 +213,8 @@ Exit codes:
         json: explicitJson || (output.format === 'json' && !output.reportFile),
         ...(settings.output.ascii ? { ascii: true } : {}),
         ...(presenter !== undefined && !machineStdout ? { presenter } : {}),
+        sfRunner,
+        ...(sfPreflight ? { sfPreflight } : {}),
       };
       let highest = 0;
       const outcomes: { name: string; outcome: RunOutcome }[] = [];
@@ -270,8 +294,17 @@ Exit codes:
         const failed = outcomes.filter(({ outcome }) => outcome.exitCode === 1).length;
         const errors = outcomes.filter(({ outcome }) => outcome.exitCode === 2).length;
         const skipped = outcomes.filter(({ outcome }) => outcome.kind === 'skipped').length;
+        const totals = metricsTotals(outcomes);
+        const metricSummary = totals
+          ? [
+              totals.maxCpu === undefined ? undefined : `max CPU ${totals.maxCpu} ms`,
+              totals.totalSoql === undefined ? undefined : `total SOQL ${totals.totalSoql}`,
+            ]
+              .filter((value): value is string => value !== undefined)
+              .join(', ')
+          : '';
         console.log(
-          `Summary: ${passed} passed, ${failed} failed, ${errors} errors, ${skipped} skipped`
+          `Summary: ${passed} passed, ${failed} failed, ${errors} errors, ${skipped} skipped${settings.metrics.enabled && metricSummary ? ` | Metrics: ${metricSummary}` : ''}`
         );
       }
       process.exitCode = highest || undefined;
@@ -292,6 +325,31 @@ function defaultMarkdownReportFile(version: string): string {
     'reports',
     `api-lens-report_${timestamp}_v${version}_${process.pid}.md`
   );
+}
+
+function metricsTotals(outcomes: readonly { outcome: RunOutcome }[]):
+  | {
+      maxCpu?: number;
+      totalSoql?: number;
+    }
+  | undefined {
+  const metrics = outcomes.flatMap(({ outcome }) =>
+    outcome.kind === 'report' && outcome.report.metrics?.status === 'collected'
+      ? [outcome.report.metrics]
+      : []
+  );
+  if (metrics.length === 0) return undefined;
+  const cpu = metrics.flatMap((metric) =>
+    metric.limits?.cpuTimeMs ? [metric.limits.cpuTimeMs.used] : []
+  );
+  const soql = metrics.flatMap((metric) =>
+    metric.limits?.soqlQueries ? [metric.limits.soqlQueries.used] : []
+  );
+  if (cpu.length === 0 && soql.length === 0) return undefined;
+  return {
+    ...(cpu.length ? { maxCpu: Math.max(...cpu) } : {}),
+    ...(soql.length ? { totalSoql: soql.reduce((sum, value) => sum + value, 0) } : {}),
+  };
 }
 
 // Only parse argv when this file is the entry point (not when imported in tests)
@@ -334,10 +392,10 @@ class QuietPresenter implements ValidationPresenter {
   start(): void {}
   emit(): void {}
   note(message: string): void {
-    this.notes.push(message);
+    this.notes.push(safeDiagnostic(message));
   }
   diagnostic(message: string): void {
-    this.failure = message;
+    this.failure = safeDiagnostic(message);
   }
   finish(): void {
     if (this.verboseToStderr) {

@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { redactSecrets } from '../report/sanitize.js';
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -73,6 +74,15 @@ export interface ApexRestResponse {
   statusCode: number;
   body: string;
   responseTime: number;
+  apiUsage?: { used: number; limit: number };
+}
+
+export interface FixtureQueryExecution {
+  fixture: string;
+  query: string;
+  elapsedMs: number;
+  rows?: number;
+  completed: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +113,8 @@ export class NoTestDataError extends Error {
 export async function fetchFixtures(
   fixturesConfig: Record<string, FixtureConfig>,
   clientConfig: SalesforceClientConfig,
-  onRetry?: (attempt: number) => void
+  onRetry?: (attempt: number) => void,
+  onQuery?: (execution: FixtureQueryExecution) => void
 ): Promise<Record<string, string>> {
   const config = SalesforceClientConfigSchema.parse(clientConfig);
   const fixtures = z.record(z.string(), FixtureConfigSchema).parse(fixturesConfig);
@@ -119,78 +130,96 @@ export async function fetchFixtures(
 
   for (const [varName, fixture] of Object.entries(fixtures)) {
     const { soql, field } = fixture;
-
-    const url = new URL(`/services/data/v${apiVersion}/query`, baseUrl.origin);
-    url.searchParams.set('q', soql);
-
-    const response = await retryNetwork(
-      () =>
-        fetch(url, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      config.retries,
-      onRetry
-    );
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(
-        `SOQL query failed for fixture '${varName}'. HTTP ${response.status}: ${errorBody}`
-      );
-    }
-
-    let queryResult: QueryResult;
+    const startedAt = performance.now();
+    let rowCount: number | undefined;
+    let completed = false;
     try {
-      const responseBody: unknown = await response.json();
-      queryResult = QueryResultSchema.parse(responseBody);
-    } catch (error: unknown) {
-      if (error instanceof z.ZodError) {
+      const url = new URL(`/services/data/v${apiVersion}/query`, baseUrl.origin);
+      url.searchParams.set('q', soql);
+
+      const response = await retryNetwork(
+        () =>
+          fetch(url, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+            signal: AbortSignal.timeout(timeoutMs),
+          }),
+        config.retries,
+        onRetry
+      );
+
+      if (!response.ok) {
+        const errorBody = await response.text();
         throw new Error(
-          `Invalid Salesforce query response for fixture '${varName}': ` + z.prettifyError(error)
+          `SOQL query failed for fixture '${varName}'. HTTP ${response.status}: ${redactSecrets(errorBody)}`
         );
       }
-      throw new Error(`Salesforce returned invalid JSON for fixture '${varName}'.`);
-    }
 
-    if (queryResult.totalSize === 0) {
-      throw new NoTestDataError(varName, soql);
-    }
+      let queryResult: QueryResult;
+      try {
+        const responseBody: unknown = await response.json();
+        queryResult = QueryResultSchema.parse(responseBody);
+        rowCount = queryResult.totalSize;
+        completed = true;
+      } catch (error: unknown) {
+        if (error instanceof z.ZodError) {
+          throw new Error(
+            `Invalid Salesforce query response for fixture '${varName}': ` +
+              redactSecrets(z.prettifyError(error)),
+            { cause: error }
+          );
+        }
+        throw new Error(`Salesforce returned invalid JSON for fixture '${varName}'.`, {
+          cause: error,
+        });
+      }
 
-    if (queryResult.records.length === 0) {
-      throw new Error(
-        `Salesforce reported ${queryResult.totalSize} records but returned none for fixture '${varName}'.`
-      );
-    }
+      if (queryResult.totalSize === 0) {
+        throw new NoTestDataError(varName, soql);
+      }
 
-    const firstRecord = queryResult.records[0];
-    if (!firstRecord) {
-      throw new Error(`No records available for fixture '${varName}'.`);
-    }
+      if (queryResult.records.length === 0) {
+        throw new Error(
+          `Salesforce reported ${queryResult.totalSize} records but returned none for fixture '${varName}'.`
+        );
+      }
 
-    if (!Object.prototype.hasOwnProperty.call(firstRecord, field)) {
-      throw new Error(
-        `Field '${field}' not found in SOQL result for fixture '${varName}'. ` +
-          `Available fields: ${Object.keys(firstRecord).join(', ')}`
-      );
-    }
+      const firstRecord = queryResult.records[0];
+      if (!firstRecord) {
+        throw new Error(`No records available for fixture '${varName}'.`);
+      }
 
-    const value = firstRecord[field];
-    if (
-      value === null ||
-      value === undefined ||
-      (typeof value !== 'string' && typeof value !== 'number')
-    ) {
-      throw new Error(`Field '${field}' returned an invalid value for fixture '${varName}'.`);
-    }
+      if (!Object.prototype.hasOwnProperty.call(firstRecord, field)) {
+        throw new Error(
+          `Field '${field}' not found in SOQL result for fixture '${varName}'. ` +
+            `Available fields: ${Object.keys(firstRecord).join(', ')}`
+        );
+      }
 
-    const stringValue = String(value);
-    if (!stringValue.trim()) {
-      throw new Error(`Field '${field}' returned an empty value for fixture '${varName}'.`);
-    }
+      const value = firstRecord[field];
+      if (
+        value === null ||
+        value === undefined ||
+        (typeof value !== 'string' && typeof value !== 'number')
+      ) {
+        throw new Error(`Field '${field}' returned an invalid value for fixture '${varName}'.`);
+      }
 
-    results[varName] = stringValue;
+      const stringValue = String(value);
+      if (!stringValue.trim()) {
+        throw new Error(`Field '${field}' returned an empty value for fixture '${varName}'.`);
+      }
+
+      results[varName] = stringValue;
+    } finally {
+      onQuery?.({
+        fixture: varName,
+        query: soql,
+        elapsedMs: performance.now() - startedAt,
+        ...(rowCount !== undefined ? { rows: rowCount } : {}),
+        completed,
+      });
+    }
   }
 
   return results;
@@ -304,20 +333,36 @@ export async function callApexRest(
     );
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw new Error(`Request to ${url.toString()} timed out after ${config.timeoutMs} ms.`);
+      throw new Error(`Request to ${url.toString()} timed out after ${config.timeoutMs} ms.`, {
+        cause: error,
+      });
     }
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Network error calling ${url.toString()}: ${message}`);
+    throw new Error(`Network error calling ${url.toString()}: ${redactSecrets(message)}`, {
+      cause: error,
+    });
   }
 
   const responseTime = performance.now() - start;
   const body = await rawResponse.text();
+  const apiUsage = parseApiUsageHeader(rawResponse.headers?.get('Sforce-Limit-Info') ?? null);
 
   return {
     statusCode: rawResponse.status,
     body,
     responseTime,
+    ...(apiUsage ? { apiUsage } : {}),
   };
+}
+
+function parseApiUsageHeader(value: string | null): { used: number; limit: number } | undefined {
+  if (!value) return undefined;
+  const match = /(?:^|[;,])\s*api-usage\s*=\s*(\d+)\s*\/\s*(\d+)/i.exec(value);
+  if (!match) return undefined;
+  const used = Number(match[1]);
+  const limit = Number(match[2]);
+  if (!Number.isSafeInteger(used) || !Number.isSafeInteger(limit) || limit <= 0) return undefined;
+  return { used, limit };
 }
 
 async function retryNetwork<T>(

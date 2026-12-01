@@ -7,10 +7,27 @@
         "spec_endpoint": "/services/apexrest/contacts/{contactId}",
         "endpoint_method": "GET",
         "response_code": 200,
-        "response_time": 508.27135699999985,
+        "response_time": 715.4503839999998,
         "isValid": true,
         "errors": [],
-        "warnings": []
+        "warnings": [],
+        "soqlExecutions": [
+          {
+            "source": "fixture",
+            "label": "contactId",
+            "query": "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1",
+            "executionTimeMs": 401.7177459999998,
+            "timing": "client-round-trip",
+            "rows": 1
+          },
+          {
+            "source": "endpoint",
+            "query": "SELECT Id, FirstName, LastName, Email, Phone FROM Contact WHERE Id = :tmpVar1 LIMIT 1",
+            "timing": "server",
+            "executionTimeMs": 10.638,
+            "rows": 1
+          }
+        ]
       },
       "contractFailure": false,
       "exitCode": 0,
