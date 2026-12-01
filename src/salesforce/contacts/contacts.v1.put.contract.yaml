@@ -10,9 +10,25 @@ fixtures:
     soql: "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1"
     field: Id
 
-body:
-  id: '{contactId}'
-  firstName: 'Arvind'
-  lastName: 'Sharma'
-  email: 'arvind.sharma@test.com'
-  phone: '9999999999'
+# Array of test cases - each case can have a body or patch (mutually exclusive)
+cases:
+  - name: valid
+    body:
+      id: '{contactId}'
+      firstName: 'Arvind'
+      lastName: 'Sharma'
+      email: 'arvind@test.com'
+      phone: '9999999999'
+    expectedStatus: 200
+
+  - name: duplicate email
+    patch:
+      set:
+        email: 'existing@test.com'
+    expectedStatus: 400
+
+  - name: missing last name
+    patch:
+      remove:
+        - lastName
+    expectedStatus: 400

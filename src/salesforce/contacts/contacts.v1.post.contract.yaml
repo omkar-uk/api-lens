@@ -10,9 +10,10 @@ fixtures:
     soql: "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1"
     field: Id
 
-body:
-  id: '{contactId}'
-  firstName: 'Arvind'
-  lastName: 'Sharma'
-  email: 'arvind.sharma@test.com'
-  phone: '9999999999'
+# Table-driven test cases - each row becomes a separate test case
+table:
+  columns: [name, firstName, email, expectedStatus]
+  rows:
+    - [ok, Arvind, a@test.com, 200]
+    - [bad email, Arvind, not-an-email, 400]
+  file: null
