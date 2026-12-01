@@ -3,7 +3,8 @@ import type { ValidationPhase } from '../config/types.js';
 import { runWithPresenter } from '../pipeline/lifecycle.js';
 import { createSafeReporter } from '../pipeline/reporter.js';
 import { Pipeline } from '../pipeline/runner.js';
-import { loadContract, parseContract } from '../pipeline/steps/contract.js';
+import { parseContract, provideContract } from '../pipeline/steps/contract.js';
+import type { ResolvedContract } from '../contracts/types.js';
 import { authenticate, fetchSoqlFixtures } from '../pipeline/steps/salesforce.js';
 import { checkRoute, loadSpec } from '../pipeline/steps/spec.js';
 import type { ValidationReport } from '../report/index.js';
@@ -51,6 +52,8 @@ export interface ValidateOptions {
   sfRunner?: SfRunner;
   sfPreflight?: SfPreflight;
   metricsCollector?: MetricsCollector;
+  /** A contract that was already resolved elsewhere (generator, Salesforce). */
+  resolved?: ResolvedContract;
 }
 
 // ---------------------------------------------------------------------------
@@ -68,10 +71,12 @@ interface ValidateInit {
   apiVersion: string | undefined;
   sessionPlan: SessionPlan;
   metricsRuntime: MetricsRuntime;
+  /** Present when the contract came from the generator or Salesforce. */
+  resolved?: ResolvedContract;
 }
 
 const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, ValidateInit>()
-  .then(loadContract)
+  .then(provideContract)
   .then(parseContract)
   .then(loadSpec)
   .then(checkRoute)
@@ -138,6 +143,7 @@ async function executeValidation(
         config,
         sessionPlan,
         metricsRuntime,
+        ...(options.resolved !== undefined ? { resolved: options.resolved } : {}),
       },
       reporter
     );
