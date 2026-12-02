@@ -22,3 +22,10 @@
 - Kept both visible phases (`contract`, `contract-validation`): `parseContract` now accepts an already-parsed contract and still applies the write-method and fixture `LIMIT` safety gates via a shared helper
 - Extended `ValidateInit` and `ValidateOptions` with optional `resolved`; `validateCommand` signature and file-flow output are unchanged
 - Added `test/resolved-contract.test.ts` (unit coverage plus presenter-event parity between file and resolved runs); typecheck, lint, and full suite (290 tests across 28 files) pass
+
+## Task 04: run-cases
+- Added `src/commands/work-list.ts` (`buildContractWorkItems`, `filterContractWorkItems`) and `src/commands/outcome-summary.ts`; `src/cli.ts` now expands each contract into per-case work items, applies repeat/concurrency/failFast per item, and supports repeatable `--case`/`--tag`.
+- `src/commands/validate.ts` short-circuits skipped cases before Salesforce work and turns precomputed expansion failures into tool errors; named-case reports get optional `contract`/`case` keys, and `src/report/junit.ts` emits `classname`=file / `name`=case.
+- Added `test/run-cases.test.ts` (9 tests): expansion ids, implicit vs explicit `default`, filtering, fake-client pass/status/schema/skip run, JSON/JUnit/Markdown names, exit 1, and expansion-error tool error.
+- Decision: load/parse failures fall back to the normal `validateCommand` file path so existing diagnostics stay unchanged; only expansion failures use the new per-file tool-error path.
+- Note: the committed `contacts.v1.post.contract.yaml` uses `table.file: null`, which the Task 01 schema rejects (`string.optional()`); that example therefore falls back to the existing parse error and was left unchanged (Task 01/06 scope).

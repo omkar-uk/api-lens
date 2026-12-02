@@ -54,6 +54,8 @@ export interface ValidateOptions {
   metricsCollector?: MetricsCollector;
   /** A contract that was already resolved elsewhere (generator, Salesforce). */
   resolved?: ResolvedContract;
+  /** Precomputed tool error for this work item (for example case expansion). */
+  failure?: { message: string; phase?: ValidationPhase | null };
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +130,22 @@ async function executeValidation(
 ): Promise<RunOutcome> {
   const reporter = createSafeReporter<ValidationPhase, ValidationEvent>(presenter);
   reporter.emit({ type: 'run:start', contractFile });
+  if (options.failure !== undefined) {
+    reporter.diagnostic(options.failure.message);
+    return {
+      kind: 'error',
+      phase: options.failure.phase ?? null,
+      message: options.failure.message,
+      exitCode: ExitCode.TOOL_ERROR,
+    };
+  }
+  if (options.resolved?.skipped !== undefined) {
+    return {
+      kind: 'skipped',
+      reason: options.resolved.skipped === true ? 'Skipped by contract' : options.resolved.skipped,
+      exitCode: ExitCode.SUCCESS,
+    };
+  }
   const sfRunner = options.sfRunner ?? createSfRunner(config.metrics.sfCli.command);
   const preflight = options.sfPreflight ?? (await assertSfCliUsable(config, sfRunner));
   const sessionPlan = await resolveSessionPlan(config, sfRunner, preflight);
@@ -173,6 +191,7 @@ function toOutcome(context: {
   responseBody: string;
   resolvedBody: Record<string, unknown> | undefined;
   config: RuntimeConfig;
+  resolved?: ResolvedContract;
 }): RunOutcome {
   const { evaluation } = context;
   const contractFailure = !evaluation.valid && evaluation.contractFailure;
@@ -181,10 +200,18 @@ function toOutcome(context: {
     : contractFailure
       ? ExitCode.CONTRACT_FAILURE
       : ExitCode.TOOL_ERROR;
+  const report =
+    context.resolved?.caseName !== undefined
+      ? {
+          ...context.report,
+          contract: context.resolved.origin.detail,
+          case: context.resolved.caseName,
+        }
+      : context.report;
 
   return {
     kind: 'report',
-    report: context.report,
+    report,
     contractFailure,
     exitCode,
     responseBody: redactResponse(context.responseBody, context.config.safety.redact),

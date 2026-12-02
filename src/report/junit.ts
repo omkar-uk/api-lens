@@ -67,12 +67,22 @@ function metricsSystemOut(outcome: Extract<RunOutcome, { kind: 'report' }>): str
   return `<system-out>${xml(warnings.map((warning) => `${warning.field}: ${warning.message}`).join('\n'))}</system-out>`;
 }
 
-export function renderJUnit(outcomes: readonly { name: string; outcome: RunOutcome }[]): string {
+export interface JUnitOutcome {
+  name: string;
+  outcome: RunOutcome;
+  /** Contract file, used as `classname` for named cases. */
+  contract?: string;
+  /** Case name, used as the testcase `name` for named cases. */
+  case?: string;
+}
+
+export function renderJUnit(outcomes: readonly JUnitOutcome[]): string {
   const failures = outcomes.filter(({ outcome }) => outcome.exitCode === 1).length;
   const errors = outcomes.filter(({ outcome }) => outcome.exitCode === 2).length;
   const skipped = outcomes.filter(({ outcome }) => outcome.kind === 'skipped').length;
   const cases = outcomes
-    .map(({ name, outcome }) => {
+    .map((item) => {
+      const { name, outcome, contract, case: caseName } = item;
       const time = outcome.kind === 'report' ? outcome.report.response_time / 1000 : 0;
       let content = '';
       if (outcome.kind === 'error')
@@ -90,7 +100,11 @@ export function renderJUnit(outcomes: readonly { name: string; outcome: RunOutco
           .join('');
       if (outcome.kind === 'report')
         content = `${metricsProperties(outcome)}${content}${metricsSystemOut(outcome)}`;
-      return `<testcase name="${xml(name)}" time="${time.toFixed(3)}">${content}</testcase>`;
+      const attributes =
+        caseName !== undefined
+          ? `name="${xml(caseName)}" classname="${xml(contract ?? name)}"`
+          : `name="${xml(name)}"`;
+      return `<testcase ${attributes} time="${time.toFixed(3)}">${content}</testcase>`;
     })
     .join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite tests="${outcomes.length}" failures="${failures}" errors="${errors}" skipped="${skipped}">${cases}</testsuite></testsuites>\n`;

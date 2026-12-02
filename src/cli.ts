@@ -21,6 +21,12 @@ import { ConsolePresenter } from './validation/presenter.js';
 import { createSfRunner } from './sfcli/runner.js';
 import { assertSfCliUsable } from './sfcli/session.js';
 import { safeDiagnostic } from './report/sanitize.js';
+import {
+  buildContractWorkItems,
+  filterContractWorkItems,
+  type ContractWorkItem,
+} from './commands/work-list.js';
+import { summarizeOutcomes } from './commands/outcome-summary.js';
 
 export { ExitCode } from './constants.js';
 
@@ -116,6 +122,13 @@ program
   .option('--metrics', 'Collect Salesforce CLI metrics for endpoint requests')
   .option('--no-metrics', 'Disable Salesforce CLI metrics for endpoint requests')
   .option('--soql-details', 'Collect Apex-side SOQL details from a Salesforce debug log')
+  .option(
+    '--case <name>',
+    'Run only cases with this name (repeatable, case-insensitive)',
+    collect,
+    []
+  )
+  .option('--tag <tag>', 'Run only cases with this tag (repeatable, case-insensitive)', collect, [])
   .addHelpText(
     'after',
     `
@@ -175,6 +188,19 @@ Exit codes:
       files.sort();
       if (files.length === 0)
         throw new Error('No contract files matched the configured include patterns.');
+      const workItems = await buildContractWorkItems(files);
+      const filters = { cases: options.case ?? [], tags: options.tag ?? [] };
+      const filtered = filterContractWorkItems(workItems, filters);
+      if ((filters.cases.length > 0 || filters.tags.length > 0) && filtered.matchedCases === 0) {
+        const cases = filtered.availableCases.length
+          ? filtered.availableCases.join(', ')
+          : '(none)';
+        const tags = filtered.availableTags.length ? filtered.availableTags.join(', ') : '(none)';
+        throw new Error(
+          `No cases matched the provided filters. Available cases: ${cases}. Available tags: ${tags}.`
+        );
+      }
+      const selected = filtered.items;
       const sfRunner = createSfRunner(config.metrics.sfCli.command);
       const sfPreflight = await assertSfCliUsable(config, sfRunner);
       const colorDisabled = output.color === false;
@@ -182,7 +208,7 @@ Exit codes:
         ui:
           output.ui === true &&
           settings.output.format === 'auto' &&
-          files.length === 1 &&
+          selected.length === 1 &&
           settings.run.repeat === 1 &&
           settings.run.concurrency === 1,
         json: (output.format === 'json' || output.format === 'junit') && !output.reportFile,
@@ -217,11 +243,24 @@ Exit codes:
         ...(sfPreflight ? { sfPreflight } : {}),
       };
       let highest = 0;
-      const outcomes: { name: string; outcome: RunOutcome }[] = [];
+      const outcomes: {
+        name: string;
+        outcome: RunOutcome;
+        contract?: string;
+        case?: string;
+      }[] = [];
       const times = new Map<string, number[]>();
       const repetitions = settings.run.repeat;
-      const jobs = files.flatMap((name) => Array.from({ length: repetitions }, () => ({ name })));
-      const completed: { name: string; outcome: RunOutcome; quiet?: QuietPresenter }[] = [];
+      const jobs = selected.flatMap((item) =>
+        Array.from({ length: repetitions }, () => ({ item, name: item.name }))
+      );
+      const completed: {
+        name: string;
+        outcome: RunOutcome;
+        contract?: string;
+        case?: string;
+        quiet?: QuietPresenter;
+      }[] = [];
       let cursor = 0;
       const worker = async (): Promise<void> => {
         while (cursor < jobs.length) {
@@ -234,8 +273,18 @@ Exit codes:
               ? new QuietPresenter()
               : undefined;
           const options = quiet ? { ...validateOptions, presenter: quiet } : validateOptions;
-          const outcome = await validateCommand(job.name, options);
-          completed[index] = { name: job.name, outcome, ...(quiet ? { quiet } : {}) };
+          const outcome = await runWorkItem(job.item, job.name, options);
+          completed[index] = {
+            name: job.name,
+            outcome,
+            ...(job.item.resolved?.caseName !== undefined
+              ? {
+                  contract: job.item.resolved.origin.detail,
+                  case: job.item.resolved.caseName,
+                }
+              : {}),
+            ...(quiet ? { quiet } : {}),
+          };
           highest = Math.max(highest, outcome.exitCode);
         }
       };
@@ -245,7 +294,12 @@ Exit codes:
       for (const item of completed)
         if (item) {
           if (item.quiet && !machineStdout) item.quiet.flush(item.outcome, validateOptions);
-          outcomes.push({ name: item.name, outcome: item.outcome });
+          outcomes.push({
+            name: item.name,
+            outcome: item.outcome,
+            ...(item.contract !== undefined ? { contract: item.contract } : {}),
+            ...(item.case !== undefined ? { case: item.case } : {}),
+          });
           if (item.outcome.kind === 'report') {
             const values = times.get(item.name) ?? [];
             values.push(item.outcome.report.response_time);
@@ -287,13 +341,8 @@ Exit codes:
               )
             : renderJUnit(outcomes)
         );
-      if (!machineStdout && (files.length > 1 || repetitions > 1)) {
-        const passed = outcomes.filter(
-          ({ outcome }) => outcome.kind === 'report' && outcome.exitCode === 0
-        ).length;
-        const failed = outcomes.filter(({ outcome }) => outcome.exitCode === 1).length;
-        const errors = outcomes.filter(({ outcome }) => outcome.exitCode === 2).length;
-        const skipped = outcomes.filter(({ outcome }) => outcome.kind === 'skipped').length;
+      if (!machineStdout && (selected.length > 1 || repetitions > 1)) {
+        const summary = summarizeOutcomes(outcomes);
         const totals = metricsTotals(outcomes);
         const metricSummary = totals
           ? [
@@ -304,7 +353,7 @@ Exit codes:
               .join(', ')
           : '';
         console.log(
-          `Summary: ${passed} passed, ${failed} failed, ${errors} errors, ${skipped} skipped${settings.metrics.enabled && metricSummary ? ` | Metrics: ${metricSummary}` : ''}`
+          `Summary: ${summary.passed} passed, ${summary.failed} failed, ${summary.errors} errors, ${summary.skipped} skipped${settings.metrics.enabled && metricSummary ? ` | Metrics: ${metricSummary}` : ''}`
         );
       }
       process.exitCode = highest || undefined;
@@ -313,6 +362,27 @@ Exit codes:
       process.exitCode = ExitCode.TOOL_ERROR;
     }
   });
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+function runWorkItem(
+  item: ContractWorkItem,
+  name: string,
+  options: ValidateOptions
+): Promise<RunOutcome> {
+  if (item.resolved !== undefined)
+    return validateCommand(name, { ...options, resolved: item.resolved });
+  if (item.fallbackFile !== undefined) return validateCommand(item.fallbackFile, options);
+  return validateCommand(name, {
+    ...options,
+    failure: {
+      message: item.error ?? 'Contract expansion failed',
+      phase: 'contract-validation',
+    },
+  });
+}
 
 function defaultMarkdownReportFile(version: string): string {
   const timestamp = new Date()
