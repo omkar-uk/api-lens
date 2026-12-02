@@ -8,6 +8,7 @@ export type ResolvedConfig = Omit<Config, 'profiles' | 'generate' | 'diff' | 'ex
   activeProfile?: string;
   provenance: Record<string, string>;
 };
+
 export type RuntimeConfig = Pick<
   Config,
   | 'schemaVersion'
@@ -22,6 +23,7 @@ export type RuntimeConfig = Pick<
   | 'failOn'
   | 'metrics'
 >;
+
 interface Input {
   cwd: string;
   path?: string;

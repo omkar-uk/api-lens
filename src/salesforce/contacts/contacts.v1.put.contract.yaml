@@ -14,5 +14,44 @@ body:
   id: '{contactId}'
   firstName: 'Arvind'
   lastName: 'Sharma'
-  email: 'arvind.sharma@test.com'
+  email: 'arvind@test.com'
   phone: '9999999999'
+
+# Array of test cases - each case can have a body or patch (mutually exclusive)
+cases:
+  - name: update email and phone
+    tags: [positive]
+    patch:
+      set:
+        email: 'arvind.updated@test.com'
+        phone: '8888888888'
+    expectedStatus: 200
+
+  - name: invalid email
+    tags: [negative]
+    patch:
+      set:
+        email: 'not-an-email'
+    validation:
+      checkRequestBody: false
+    expectedStatus: 400
+
+  - name: missing last name
+    tags: [negative]
+    patch:
+      remove:
+        - lastName
+    validation:
+      checkRequestBody: false
+    expectedStatus: 400
+
+  - name: non-existent contact id
+    tags: [negative]
+    patch:
+      set:
+        id: '003000000000000AAA'
+    expectedStatus: 400
+
+  - name: valid
+    tags: [smoke, positive]
+    expectedStatus: 200

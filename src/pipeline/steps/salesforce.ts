@@ -12,7 +12,12 @@ import {
   SalesforceSessionExpiredError,
   type SessionPlan,
 } from '../../sfcli/session.js';
-import { fetchFixtures, NoTestDataError } from '../../salesforce/client.js';
+import {
+  fetchFixtures,
+  NoTestDataError,
+  type FixtureQueryExecution,
+  type SalesforceClientConfig,
+} from '../../salesforce/client.js';
 import { sanitizeSoqlQuery } from '../../report/sanitize.js';
 import { messageOf } from '../errors.js';
 import type { Step } from '../runner.js';
@@ -170,6 +175,7 @@ export const fetchSoqlFixtures: Step<
     /** Salesforce REST API version, for example "61.0". */
     apiVersion: string | undefined;
     config: RuntimeConfig;
+    fixtureCache?: Map<string, Promise<string>>;
   },
   { fixtures: Record<string, string>; fixtureQueries?: SoqlExecution[] }
 > = {
@@ -182,36 +188,47 @@ export const fetchSoqlFixtures: Step<
         : `Running ${count} SOQL ${count === 1 ? 'query' : 'queries'}`,
     ];
   },
-  run: async ({ contract, accessToken, instanceUrl, apiVersion, config }, tools) => {
+  run: async ({ contract, accessToken, instanceUrl, apiVersion, config, fixtureCache }, tools) => {
     const version = apiVersion ?? '61.0';
     const fixtureQueries: SoqlExecution[] = [];
+    const clientConfig: SalesforceClientConfig = {
+      accessToken,
+      instanceUrl,
+      apiVersion: version,
+      timeoutMs: config.org.timeoutMs,
+      retries: config.run.retries,
+    };
+    const onRetry = (attempt: number): void => {
+      if (config.output.verbose) tools.note(`Retrying fixture request (attempt ${attempt})`);
+    };
+    const onQuery = (execution: FixtureQueryExecution): void => {
+      if (!config.output.verbose) return;
+      const detail: SoqlExecution = {
+        source: 'fixture',
+        label: execution.fixture,
+        query: sanitizeSoqlQuery(execution.query, config.safety.redact),
+        executionTimeMs: execution.elapsedMs,
+        timing: 'client-round-trip',
+        ...(execution.rows !== undefined ? { rows: execution.rows } : {}),
+        ...(execution.query.length > 2000 ? { truncated: true } : {}),
+      };
+      fixtureQueries.push(detail);
+    };
+
     try {
-      const fixtures = await fetchFixtures(
-        contract.fixtures,
-        {
-          accessToken,
-          instanceUrl,
-          apiVersion: version,
-          timeoutMs: config.org.timeoutMs,
-          retries: config.run.retries,
-        },
-        (attempt) => {
-          if (config.output.verbose) tools.note(`Retrying fixture request (attempt ${attempt})`);
-        },
-        (execution) => {
-          if (!config.output.verbose) return;
-          const detail: SoqlExecution = {
-            source: 'fixture',
-            label: execution.fixture,
-            query: sanitizeSoqlQuery(execution.query, config.safety.redact),
-            executionTimeMs: execution.elapsedMs,
-            timing: 'client-round-trip',
-            ...(execution.rows !== undefined ? { rows: execution.rows } : {}),
-            ...(execution.query.length > 2000 ? { truncated: true } : {}),
-          };
-          fixtureQueries.push(detail);
-        }
-      );
+      const entries = Object.entries(contract.fixtures);
+      const fixtures =
+        config.fixtures.cache && fixtureCache && entries.length > 0
+          ? await fetchFixturesWithCache(
+              entries,
+              fixtureCache,
+              instanceUrl,
+              version,
+              clientConfig,
+              onRetry,
+              onQuery
+            )
+          : await fetchFixtures(contract.fixtures, clientConfig, onRetry, onQuery);
       return {
         fixtures,
         ...(fixtureQueries.length > 0 ? { fixtureQueries } : {}),
@@ -234,3 +251,53 @@ export const fetchSoqlFixtures: Step<
     tools.note(`Loaded ${Object.keys(fixtures).length} fixture(s).`);
   },
 };
+
+function fixtureCacheKey(
+  instanceUrl: string,
+  apiVersion: string,
+  soql: string,
+  field: string
+): string {
+  return JSON.stringify([instanceUrl, apiVersion, soql, field]);
+}
+
+async function fetchFixturesWithCache(
+  entries: [string, Contract['fixtures'][string]][],
+  cache: Map<string, Promise<string>>,
+  instanceUrl: string,
+  apiVersion: string,
+  clientConfig: SalesforceClientConfig,
+  onRetry: (attempt: number) => void,
+  onQuery: (execution: FixtureQueryExecution) => void
+): Promise<Record<string, string>> {
+  const results: Record<string, string> = {};
+  for (const [varName, fixture] of entries) {
+    const key = fixtureCacheKey(instanceUrl, apiVersion, fixture.soql, fixture.field);
+    let pending = cache.get(key);
+    if (!pending) {
+      let request: Promise<string>;
+      try {
+        request = fetchFixtures({ [varName]: fixture }, clientConfig, onRetry, onQuery).then(
+          (resolved) => {
+            const value = resolved[varName];
+            if (value === undefined) {
+              throw new Error(`Missing fixture value for '${varName}'.`);
+            }
+            return value;
+          }
+        );
+      } catch (error: unknown) {
+        request = Promise.reject(error);
+      }
+      pending = request.catch((error: unknown) => {
+        if (cache.get(key) === pending) {
+          cache.delete(key);
+        }
+        throw error;
+      });
+      cache.set(key, pending);
+    }
+    results[varName] = await pending;
+  }
+  return results;
+}

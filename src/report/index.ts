@@ -70,6 +70,10 @@ export interface ValidationReport {
   warnings: ValidationError[];
   soqlExecutions?: SoqlExecution[];
   metrics?: EndpointMetrics;
+  /** Contract file for a named case (optional; absent for single-body contracts). */
+  contract?: string;
+  /** Case name when a contract defines multiple cases (optional). */
+  case?: string;
 }
 
 /**

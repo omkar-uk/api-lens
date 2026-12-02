@@ -3,7 +3,8 @@ import type { ValidationPhase } from '../config/types.js';
 import { runWithPresenter } from '../pipeline/lifecycle.js';
 import { createSafeReporter } from '../pipeline/reporter.js';
 import { Pipeline } from '../pipeline/runner.js';
-import { loadContract, parseContract } from '../pipeline/steps/contract.js';
+import { parseContract, provideContract } from '../pipeline/steps/contract.js';
+import type { ResolvedContract } from '../contracts/types.js';
 import { authenticate, fetchSoqlFixtures } from '../pipeline/steps/salesforce.js';
 import { checkRoute, loadSpec } from '../pipeline/steps/spec.js';
 import type { ValidationReport } from '../report/index.js';
@@ -51,6 +52,12 @@ export interface ValidateOptions {
   sfRunner?: SfRunner;
   sfPreflight?: SfPreflight;
   metricsCollector?: MetricsCollector;
+  /** A contract that was already resolved elsewhere (generator, Salesforce). */
+  resolved?: ResolvedContract;
+  /** Precomputed tool error for this work item (for example case expansion). */
+  failure?: { message: string; phase?: ValidationPhase | null };
+  /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
+  fixtureCache?: Map<string, Promise<string>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -68,10 +75,14 @@ interface ValidateInit {
   apiVersion: string | undefined;
   sessionPlan: SessionPlan;
   metricsRuntime: MetricsRuntime;
+  /** Present when the contract came from the generator or Salesforce. */
+  resolved?: ResolvedContract;
+  /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
+  fixtureCache?: Map<string, Promise<string>>;
 }
 
 const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, ValidateInit>()
-  .then(loadContract)
+  .then(provideContract)
   .then(parseContract)
   .then(loadSpec)
   .then(checkRoute)
@@ -123,6 +134,22 @@ async function executeValidation(
 ): Promise<RunOutcome> {
   const reporter = createSafeReporter<ValidationPhase, ValidationEvent>(presenter);
   reporter.emit({ type: 'run:start', contractFile });
+  if (options.failure !== undefined) {
+    reporter.diagnostic(options.failure.message);
+    return {
+      kind: 'error',
+      phase: options.failure.phase ?? null,
+      message: options.failure.message,
+      exitCode: ExitCode.TOOL_ERROR,
+    };
+  }
+  if (options.resolved?.skipped !== undefined) {
+    return {
+      kind: 'skipped',
+      reason: options.resolved.skipped === true ? 'Skipped by contract' : options.resolved.skipped,
+      exitCode: ExitCode.SUCCESS,
+    };
+  }
   const sfRunner = options.sfRunner ?? createSfRunner(config.metrics.sfCli.command);
   const preflight = options.sfPreflight ?? (await assertSfCliUsable(config, sfRunner));
   const sessionPlan = await resolveSessionPlan(config, sfRunner, preflight);
@@ -138,6 +165,8 @@ async function executeValidation(
         config,
         sessionPlan,
         metricsRuntime,
+        ...(options.resolved !== undefined ? { resolved: options.resolved } : {}),
+        ...(options.fixtureCache !== undefined ? { fixtureCache: options.fixtureCache } : {}),
       },
       reporter
     );
@@ -167,6 +196,7 @@ function toOutcome(context: {
   responseBody: string;
   resolvedBody: Record<string, unknown> | undefined;
   config: RuntimeConfig;
+  resolved?: ResolvedContract;
 }): RunOutcome {
   const { evaluation } = context;
   const contractFailure = !evaluation.valid && evaluation.contractFailure;
@@ -175,10 +205,18 @@ function toOutcome(context: {
     : contractFailure
       ? ExitCode.CONTRACT_FAILURE
       : ExitCode.TOOL_ERROR;
+  const report =
+    context.resolved?.caseName !== undefined
+      ? {
+          ...context.report,
+          contract: context.resolved.origin.detail,
+          case: context.resolved.caseName,
+        }
+      : context.report;
 
   return {
     kind: 'report',
-    report: context.report,
+    report,
     contractFailure,
     exitCode,
     responseBody: redactResponse(context.responseBody, context.config.safety.redact),
