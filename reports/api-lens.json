@@ -1,13 +1,13 @@
 [
   {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.get.contract.yaml",
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > valid",
     "outcome": {
       "kind": "report",
       "report": {
-        "spec_endpoint": "/services/apexrest/contacts/{contactId}",
-        "endpoint_method": "GET",
+        "spec_endpoint": "/services/apexrest/contacts",
+        "endpoint_method": "PUT",
         "response_code": 200,
-        "response_time": 715.4503839999998,
+        "response_time": 884.8618120000001,
         "isValid": true,
         "errors": [],
         "warnings": [],
@@ -16,22 +16,48 @@
             "source": "fixture",
             "label": "contactId",
             "query": "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1",
-            "executionTimeMs": 401.7177459999998,
+            "executionTimeMs": 402.62453700000015,
             "timing": "client-round-trip",
             "rows": 1
-          },
-          {
-            "source": "endpoint",
-            "query": "SELECT Id, FirstName, LastName, Email, Phone FROM Contact WHERE Id = :tmpVar1 LIMIT 1",
-            "timing": "server",
-            "executionTimeMs": 10.638,
-            "rows": 1
           }
-        ]
+        ],
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "valid"
       },
       "contractFailure": false,
       "exitCode": 0,
-      "responseBody": "{\"success\":true,\"message\":\"Contact retrieved successfully\",\"id\":\"003ak00002QR101AAD\",\"data\":{\"attributes\":{\"type\":\"Contact\",\"url\":\"/services/data/v68.0/sobjects/Contact/003ak00002QR101AAD\"},\"Id\":\"003ak00002QR101AAD\",\"FirstName\":\"Arvind\",\"LastName\":\"Sharma\",\"Email\":\"[redacted]\",\"Phone\":\"[redacted]\"}}"
-    }
+      "responseBody": "{\"success\":true,\"message\":\"Contact updated successfully\",\"id\":\"003ak00002QR101AAD\",\"data\":null}",
+      "requestBody": {
+        "id": "003ak00002QR101AAD",
+        "firstName": "Arvind",
+        "lastName": "Sharma",
+        "email": "[redacted]",
+        "phone": "[redacted]"
+      }
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "valid"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > duplicate email",
+    "outcome": {
+      "kind": "error",
+      "phase": "variables",
+      "message": "Request body validation failed:\nroot: must have required property 'id'\nroot: must have required property 'firstName'\nroot: must have required property 'lastName'\nroot: must have required property 'phone'",
+      "exitCode": 2
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "duplicate email"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > missing last name",
+    "outcome": {
+      "kind": "error",
+      "phase": "variables",
+      "message": "Request body validation failed:\nroot: must have required property 'id'\nroot: must have required property 'firstName'\nroot: must have required property 'lastName'\nroot: must have required property 'email'\nroot: must have required property 'phone'",
+      "exitCode": 2
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "missing last name"
   }
 ]

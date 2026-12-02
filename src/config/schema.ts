@@ -243,11 +243,13 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
         'metrics.sfCli.targetOrg is required when org.auth is sf-cli or session is target-org',
     });
   }
+
   for (const [name, profile] of Object.entries(config.profiles)) {
     const effective = deepMerge(
       { org: config.org, metrics: config.metrics },
       { org: profile.org ?? {}, metrics: profile.metrics ?? {} }
     );
+
     const metrics = MetricsSchema.safeParse(effective.metrics);
     if (!metrics.success) {
       context.addIssue({
@@ -257,6 +259,7 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
       });
       continue;
     }
+
     if (
       (effective.org.auth === 'sf-cli' || metrics.data.sfCli.session === 'target-org') &&
       metrics.data.sfCli.targetOrg === null
