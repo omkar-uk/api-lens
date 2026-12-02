@@ -29,3 +29,15 @@
 - Added `test/run-cases.test.ts` (9 tests): expansion ids, implicit vs explicit `default`, filtering, fake-client pass/status/schema/skip run, JSON/JUnit/Markdown names, exit 1, and expansion-error tool error.
 - Decision: load/parse failures fall back to the normal `validateCommand` file path so existing diagnostics stay unchanged; only expansion failures use the new per-file tool-error path.
 - Note: the committed `contacts.v1.post.contract.yaml` uses `table.file: null`, which the Task 01 schema rejects (`string.optional()`); that example therefore falls back to the existing parse error and was left unchanged (Task 01/06 scope).
+
+## Task 05: fixture-cache
+- Added `fixtures.cache` (default `true`) to `FixturesSchema` in `src/config/schema.ts`, regenerated `api-lens.schema.json` via `npm run schema`, and documented it with a comment in `config.yaml`.
+- Created one per-run `Map<string, Promise<string>>` in `src/cli.ts`, passed through `ValidateOptions`/`ValidateInit` in `src/commands/validate.ts` into `fetchSoqlFixtures` in `src/pipeline/steps/salesforce.ts`.
+- Keyed cache entries by `JSON.stringify([instanceUrl, apiVersion, soql, field])`; concurrent callers share the in-flight promise, rejected promises remove themselves so failures are not cached, and `fixtures.cache: false` bypasses caching while preserving `requireLimit`, `onEmpty`, and error messages.
+- Added 7 tests in `test/fixture-cache.test.ts`; `npm run typecheck`, `npm run lint`, and `npm test` (306 tests across 30 files) pass.
+
+## Task 06: csv-table
+- Added `src/contract/csv.ts` implementing an RFC 4180 CSV parser (`parseCsv`), typed table parser (`parseCsvTable`), and path-safe loader (`loadCsvTable`, `loadContractTableFile`) enforcing relative paths within the contract directory via `realpath`, <= 1 MB size cap, and <= 1000 rows cap with file/line error messages.
+- Made `table.columns` optional in `src/contract/schema.ts` when `table.file` is set (requiring `columns` for inline `rows`, rejecting `rows` + `file` together, and updating schema comments); guarded `table.columns` in `src/contract/expand.ts`.
+- Wired `loadContractTableFile` into `buildContractWorkItems` in `src/commands/work-list.ts` before `expandContract`, keeping `expandContract` pure.
+- Added the `Table-driven tests` section (YAML and CSV examples) to `README.md` and 20 tests in `test/csv-table.test.ts`; `npm run typecheck`, `npm run lint`, and `npm test` (326 tests across 31 files) pass.

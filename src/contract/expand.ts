@@ -53,16 +53,32 @@ export function expandContract(contract: Contract): ExpandedCase[] {
   const expanded: ExpandedCase[] = [];
   const seenNames = new Set<string>();
 
+  if (table === undefined) {
+    for (const caseItem of cases) {
+      registerUniqueName(seenNames, caseItem.name);
+      expanded.push(expandExplicitCase(contract, caseItem));
+    }
+    return expanded;
+  }
+
+  // A table supplies template values. Explicit cases are templates too, so
+  // expand each one per row; otherwise placeholders in the base body or in
+  // patch.set would be sent literally.
+  const rows = prepareTableRows(table);
   for (const caseItem of cases) {
     registerUniqueName(seenNames, caseItem.name);
-    expanded.push(expandExplicitCase(contract, caseItem));
+    if (rows.length === 1) {
+      expanded.push(expandExplicitCase(contract, caseItem, rows[0]!.templateVars));
+      continue;
+    }
+    for (const row of rows) {
+      const name = `${caseItem.name} [${row.name}]`;
+      registerUniqueName(seenNames, name);
+      expanded.push(expandExplicitCase(contract, caseItem, row.templateVars, name));
+    }
   }
 
-  if (table !== undefined) {
-    const tableCases = expandTable(contract, table, seenNames);
-    expanded.push(...tableCases);
-  }
-
+  expanded.push(...expandTableRows(contract, rows, seenNames));
   return expanded;
 }
 
@@ -81,11 +97,14 @@ function registerUniqueName(seenNames: Set<string>, name: string): void {
   seenNames.add(key);
 }
 
-function expandExplicitCase(baseContract: Contract, caseItem: CaseItem): ExpandedCase {
+function expandExplicitCase(
+  baseContract: Contract,
+  caseItem: CaseItem,
+  templateVars?: Map<string, CellValue>,
+  name: string = caseItem.name
+): ExpandedCase {
   if (caseItem.body !== undefined && caseItem.patch !== undefined) {
-    throw new ContractExpansionError(
-      `Case "${caseItem.name}" cannot specify both body and patch`,
-    );
+    throw new ContractExpansionError(`Case "${caseItem.name}" cannot specify both body and patch`);
   }
 
   let nextBody: Record<string, unknown> | undefined;
@@ -93,10 +112,22 @@ function expandExplicitCase(baseContract: Contract, caseItem: CaseItem): Expande
 
   if (caseItem.body !== undefined) {
     nextBody = structuredClone(caseItem.body);
+    if (templateVars !== undefined) {
+      nextBody = templateValue(nextBody, templateVars) as Record<string, unknown>;
+    }
     hasBodyOverride = true;
   } else if (caseItem.patch !== undefined) {
     const clonedBase = baseContract.body !== undefined ? structuredClone(baseContract.body) : {};
     nextBody = applyPatch(clonedBase, caseItem.patch);
+    // Template after patching so both base-body placeholders and patch.set
+    // values are filled. Keys (patch paths) stay untouched.
+    if (templateVars !== undefined) {
+      nextBody = templateValue(nextBody, templateVars) as Record<string, unknown>;
+    }
+    hasBodyOverride = true;
+  } else if (templateVars !== undefined && baseContract.body !== undefined) {
+    // No case-level body or patch: template the inherited base body.
+    nextBody = templateValue(baseContract.body, templateVars) as Record<string, unknown>;
     hasBodyOverride = true;
   }
 
@@ -109,9 +140,23 @@ function expandExplicitCase(baseContract: Contract, caseItem: CaseItem): Expande
     thresholds: caseItem.thresholds,
   });
 
+  // Without a table there are no values to substitute. Resolve `$${` escapes
+  // and fail clearly on any `${col}` left in an explicit case instead of
+  // sending the placeholder literally.
+  if (templateVars === undefined && caseContract.body !== undefined) {
+    try {
+      caseContract.body = templateValue(caseContract.body, new Map()) as Record<string, unknown>;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ContractExpansionError(
+        `Case "${caseItem.name}": ${detail}. \${column} placeholders are only filled for table rows; use a literal value in body or patch.set.`
+      );
+    }
+  }
+
   const result: ExpandedCase = {
-    id: caseItem.name,
-    name: caseItem.name,
+    id: name,
+    name,
     tags: [...(caseItem.tags ?? [])],
     contract: caseContract,
   };
@@ -121,48 +166,46 @@ function expandExplicitCase(baseContract: Contract, caseItem: CaseItem): Expande
   return result;
 }
 
-function expandTable(
-  baseContract: Contract,
-  table: NonNullable<Contract['table']>,
-  seenNames: Set<string>,
-): ExpandedCase[] {
+interface TableRow {
+  name: string;
+  expectedStatus: number | undefined;
+  tags: string[];
+  templateVars: Map<string, CellValue>;
+}
+
+function prepareTableRows(table: NonNullable<Contract['table']>): TableRow[] {
   if (table.rows === undefined) {
     throw new ContractExpansionError(
-      'Table has no rows; table.file must be loaded before expansion',
+      'Table has no rows; table.file must be loaded before expansion'
     );
   }
+  if (table.columns === undefined) {
+    throw new ContractExpansionError('Table has no columns');
+  }
 
+  const columns = table.columns;
   const seenCols = new Set<string>();
-  for (const col of table.columns) {
+  for (const col of columns) {
     if (seenCols.has(col)) {
       throw new ContractExpansionError(`Duplicate table column: "${col}"`);
     }
     seenCols.add(col);
   }
 
-  const results: ExpandedCase[] = [];
+  const results: TableRow[] = [];
 
   for (let i = 0; i < table.rows.length; i++) {
     const row = table.rows[i]!;
-    if (row.length !== table.columns.length) {
+    if (row.length !== columns.length) {
       throw new ContractExpansionError(
-        `Table row ${i + 1} has ${row.length} cells, expected ${table.columns.length}`,
+        `Table row ${i + 1} has ${row.length} cells, expected ${columns.length}`
       );
     }
 
     const rowMap = new Map<string, CellValue>();
-    for (let c = 0; c < table.columns.length; c++) {
-      rowMap.set(table.columns[c]!, row[c]!);
+    for (let c = 0; c < columns.length; c++) {
+      rowMap.set(columns[c]!, row[c]!);
     }
-
-    const name = resolveRowName(rowMap.get('name'), i);
-    registerUniqueName(seenNames, name);
-
-    const expectedStatus = rowMap.has('expectedStatus')
-      ? parseRowExpectedStatus(rowMap.get('expectedStatus'), i)
-      : undefined;
-
-    const tags = rowMap.has('tags') ? parseRowTags(rowMap.get('tags'), i) : [];
 
     const templateVars = new Map<string, CellValue>();
     for (const [col, val] of rowMap) {
@@ -171,23 +214,46 @@ function expandTable(
       }
     }
 
+    results.push({
+      name: resolveRowName(rowMap.get('name'), i),
+      expectedStatus: rowMap.has('expectedStatus')
+        ? parseRowExpectedStatus(rowMap.get('expectedStatus'), i)
+        : undefined,
+      tags: rowMap.has('tags') ? parseRowTags(rowMap.get('tags'), i) : [],
+      templateVars,
+    });
+  }
+
+  return results;
+}
+
+function expandTableRows(
+  baseContract: Contract,
+  rows: readonly TableRow[],
+  seenNames: Set<string>
+): ExpandedCase[] {
+  const results: ExpandedCase[] = [];
+
+  for (const row of rows) {
+    registerUniqueName(seenNames, row.name);
+
     let nextBody: Record<string, unknown> | undefined;
     let hasBodyOverride = false;
     if (baseContract.body !== undefined) {
-      nextBody = templateValue(baseContract.body, templateVars) as Record<string, unknown>;
+      nextBody = templateValue(baseContract.body, row.templateVars) as Record<string, unknown>;
       hasBodyOverride = true;
     }
 
     const caseContract = buildCaseContract(baseContract, {
       body: nextBody,
       hasBodyOverride,
-      expectedStatus,
+      expectedStatus: row.expectedStatus,
     });
 
     results.push({
-      id: name,
-      name,
-      tags,
+      id: row.name,
+      name: row.name,
+      tags: row.tags,
       contract: caseContract,
     });
   }
@@ -210,7 +276,7 @@ function parseRowExpectedStatus(cell: CellValue | undefined, rowIndex: number): 
   if (typeof cell === 'number') {
     if (!Number.isInteger(cell)) {
       throw new ContractExpansionError(
-        `Invalid expectedStatus in table row ${rowIndex + 1}: ${String(cell)}`,
+        `Invalid expectedStatus in table row ${rowIndex + 1}: ${String(cell)}`
       );
     }
     return cell;
@@ -222,13 +288,13 @@ function parseRowExpectedStatus(cell: CellValue | undefined, rowIndex: number): 
     }
     if (!/^-?\d+$/.test(trimmed)) {
       throw new ContractExpansionError(
-        `Invalid expectedStatus in table row ${rowIndex + 1}: "${cell}"`,
+        `Invalid expectedStatus in table row ${rowIndex + 1}: "${cell}"`
       );
     }
     return Number(trimmed);
   }
   throw new ContractExpansionError(
-    `Invalid expectedStatus in table row ${rowIndex + 1}: ${String(cell)}`,
+    `Invalid expectedStatus in table row ${rowIndex + 1}: ${String(cell)}`
   );
 }
 
@@ -238,7 +304,7 @@ function parseRowTags(cell: CellValue | undefined, rowIndex: number): string[] {
   }
   if (typeof cell !== 'string') {
     throw new ContractExpansionError(
-      `Invalid tags in table row ${rowIndex + 1}: expected comma-separated string`,
+      `Invalid tags in table row ${rowIndex + 1}: expected comma-separated string`
     );
   }
   return cell
@@ -323,9 +389,7 @@ function parsePathSegments(path: string): string[] {
       throw new ContractExpansionError(`Invalid patch path "${path}": empty segment`);
     }
     if (FORBIDDEN_PATH_SEGMENTS.has(seg)) {
-      throw new ContractExpansionError(
-        `Forbidden patch path segment "${seg}" in path "${path}"`,
-      );
+      throw new ContractExpansionError(`Forbidden patch path segment "${seg}" in path "${path}"`);
     }
   }
   return segments;
@@ -333,7 +397,7 @@ function parsePathSegments(path: string): string[] {
 
 function applyPatch(
   target: Record<string, unknown>,
-  patch: NonNullable<CaseItem['patch']>,
+  patch: NonNullable<CaseItem['patch']>
 ): Record<string, unknown> {
   if (patch.set !== undefined) {
     for (const [path, value] of Object.entries(patch.set)) {
@@ -361,7 +425,7 @@ function setAtPath(root: Record<string, unknown>, path: string, value: unknown):
     if (Array.isArray(current)) {
       if (!ARRAY_INDEX_RE.test(seg)) {
         throw new ContractExpansionError(
-          `Cannot traverse non-numeric segment "${seg}" on array in path "${path}"`,
+          `Cannot traverse non-numeric segment "${seg}" on array in path "${path}"`
         );
       }
       const idx = Number(seg);
@@ -389,7 +453,7 @@ function setAtPath(root: Record<string, unknown>, path: string, value: unknown):
   if (Array.isArray(current)) {
     if (!ARRAY_INDEX_RE.test(leaf)) {
       throw new ContractExpansionError(
-        `Cannot set non-numeric segment "${leaf}" on array in path "${path}"`,
+        `Cannot set non-numeric segment "${leaf}" on array in path "${path}"`
       );
     }
     current[Number(leaf)] = structuredClone(value);

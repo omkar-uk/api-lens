@@ -13,7 +13,8 @@
 import { resolve } from 'node:path';
 import { loadYaml } from '../config/yaml-loader.js';
 import { ContractSchema, type Contract } from '../contract/schema.js';
-import { ContractExpansionError, expandContract } from '../contract/expand.js';
+import { loadContractTableFile } from '../contract/csv.js';
+import { expandContract } from '../contract/expand.js';
 import type { ResolvedContract } from '../contracts/types.js';
 
 export interface ContractWorkItem {
@@ -56,14 +57,10 @@ export async function buildContractWorkItems(
 
     let expanded;
     try {
-      expanded = expandContract(contract);
+      const prepared = await loadContractTableFile(contract, file);
+      expanded = expandContract(prepared);
     } catch (error) {
-      const message =
-        error instanceof ContractExpansionError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : String(error);
+      const message = error instanceof Error ? error.message : String(error);
       items.push({ name: file, error: `Error expanding contract cases: ${message}` });
       continue;
     }

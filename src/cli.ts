@@ -208,7 +208,6 @@ Exit codes:
         ui:
           output.ui === true &&
           settings.output.format === 'auto' &&
-          selected.length === 1 &&
           settings.run.repeat === 1 &&
           settings.run.concurrency === 1,
         json: (output.format === 'json' || output.format === 'junit') && !output.reportFile,
@@ -217,10 +216,12 @@ Exit codes:
         stdoutIsTTY: process.stdout.isTTY,
       });
 
-      let presenter: TuiPresenter | undefined;
-      if (mode.enabled) {
+      // A TuiPresenter renders exactly one run (it disposes the terminal when
+      // that run finishes), so every work item gets its own instance.
+      const createTuiPresenter = (): TuiPresenter | undefined => {
+        if (!mode.enabled || machineStdout) return undefined;
         try {
-          presenter = new TuiPresenter({
+          return new TuiPresenter({
             animation: output.animation === true,
             inspect: output.inspect === true,
             verbose: output.verbose === true,
@@ -229,18 +230,19 @@ Exit codes:
           });
         } catch {
           // Fall back to plain output if the terminal cannot be initialised.
-          presenter = undefined;
+          return undefined;
         }
-      }
+      };
 
+      const fixtureCache = new Map<string, Promise<string>>();
       const validateOptions: ValidateOptions = {
         config,
         verbose: settings.output.verbose,
         json: explicitJson || (output.format === 'json' && !output.reportFile),
         ...(settings.output.ascii ? { ascii: true } : {}),
-        ...(presenter !== undefined && !machineStdout ? { presenter } : {}),
         sfRunner,
         ...(sfPreflight ? { sfPreflight } : {}),
+        fixtureCache,
       };
       let highest = 0;
       const outcomes: {
@@ -272,7 +274,12 @@ Exit codes:
             : settings.run.concurrency > 1
               ? new QuietPresenter()
               : undefined;
-          const options = quiet ? { ...validateOptions, presenter: quiet } : validateOptions;
+          const tui = quiet ? undefined : createTuiPresenter();
+          const options = quiet
+            ? { ...validateOptions, presenter: quiet }
+            : tui
+              ? { ...validateOptions, presenter: tui }
+              : validateOptions;
           const outcome = await runWorkItem(job.item, job.name, options);
           completed[index] = {
             name: job.name,

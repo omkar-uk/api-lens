@@ -32,6 +32,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContactMutationResponse'
+        '201':
+          description: Contact created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactMutationResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -243,8 +249,10 @@ components:
           type: string
           description: Human-readable error message.
         id:
-          $ref: '#/components/schemas/SalesforceId'
-          description: Error identifier.
+          oneOf:
+            - $ref: '#/components/schemas/SalesforceId'
+            - nullable: true
+          description: Error identifier (null when no record was created or updated).
         data:
           nullable: true
           description: Reserved for future use; currently null.

@@ -56,6 +56,8 @@ export interface ValidateOptions {
   resolved?: ResolvedContract;
   /** Precomputed tool error for this work item (for example case expansion). */
   failure?: { message: string; phase?: ValidationPhase | null };
+  /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
+  fixtureCache?: Map<string, Promise<string>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +77,8 @@ interface ValidateInit {
   metricsRuntime: MetricsRuntime;
   /** Present when the contract came from the generator or Salesforce. */
   resolved?: ResolvedContract;
+  /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
+  fixtureCache?: Map<string, Promise<string>>;
 }
 
 const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, ValidateInit>()
@@ -162,6 +166,7 @@ async function executeValidation(
         sessionPlan,
         metricsRuntime,
         ...(options.resolved !== undefined ? { resolved: options.resolved } : {}),
+        ...(options.fixtureCache !== undefined ? { fixtureCache: options.fixtureCache } : {}),
       },
       reporter
     );

@@ -5,11 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-  expandContract,
-  ContractExpansionError,
-  templateValue,
-} from '../src/contract/expand.js';
+import { expandContract, ContractExpansionError, templateValue } from '../src/contract/expand.js';
 import { ContractSchema, type Contract } from '../src/contract/schema.js';
 
 function makeBaseContract(overrides: Partial<Contract> = {}): Contract {
@@ -126,7 +122,10 @@ describe('expandContract: explicit cases', () => {
         {
           name: 'override case',
           fixtures: {
-            contactId: { soql: "SELECT Id FROM Contact WHERE Email = 'x@y.com' LIMIT 1", field: 'Id' },
+            contactId: {
+              soql: "SELECT Id FROM Contact WHERE Email = 'x@y.com' LIMIT 1",
+              field: 'Id',
+            },
             leadId: { soql: 'SELECT Id FROM Lead LIMIT 1', field: 'Id' },
           },
           expectedStatus: 400,
@@ -234,27 +233,35 @@ describe('expandContract: patch semantics and security', () => {
     expect(expanded[0]!.contract.body).toEqual({ user: { name: 'Alice' } });
   });
 
-  it.each(['__proto__', 'constructor', 'prototype', 'a.__proto__.b', 'a.constructor', 'prototype.x'])(
-    'rejects forbidden path segment "%s" in patch.set',
-    (badPath) => {
-      const contract = makeBaseContract({
-        body: { a: {} },
-        cases: [{ name: 'bad', patch: { set: { [badPath]: 'evil' } } }],
-      });
-      expect(() => expandContract(contract)).toThrow(ContractExpansionError);
-    },
-  );
+  it.each([
+    '__proto__',
+    'constructor',
+    'prototype',
+    'a.__proto__.b',
+    'a.constructor',
+    'prototype.x',
+  ])('rejects forbidden path segment "%s" in patch.set', (badPath) => {
+    const contract = makeBaseContract({
+      body: { a: {} },
+      cases: [{ name: 'bad', patch: { set: { [badPath]: 'evil' } } }],
+    });
+    expect(() => expandContract(contract)).toThrow(ContractExpansionError);
+  });
 
-  it.each(['__proto__', 'constructor', 'prototype', 'a.__proto__.b', 'a.constructor', 'prototype.x'])(
-    'rejects forbidden path segment "%s" in patch.remove',
-    (badPath) => {
-      const contract = makeBaseContract({
-        body: { a: {} },
-        cases: [{ name: 'bad', patch: { remove: [badPath] } }],
-      });
-      expect(() => expandContract(contract)).toThrow(ContractExpansionError);
-    },
-  );
+  it.each([
+    '__proto__',
+    'constructor',
+    'prototype',
+    'a.__proto__.b',
+    'a.constructor',
+    'prototype.x',
+  ])('rejects forbidden path segment "%s" in patch.remove', (badPath) => {
+    const contract = makeBaseContract({
+      body: { a: {} },
+      cases: [{ name: 'bad', patch: { remove: [badPath] } }],
+    });
+    expect(() => expandContract(contract)).toThrow(ContractExpansionError);
+  });
 
   it('rejects non-numeric segment on an array in patch.set', () => {
     const contract = makeBaseContract({
@@ -262,6 +269,28 @@ describe('expandContract: patch semantics and security', () => {
       cases: [{ name: 'bad', patch: { set: { 'items.foo': 'b' } } }],
     });
     expect(() => expandContract(contract)).toThrow(ContractExpansionError);
+  });
+});
+
+describe('expandContract: explicit cases without a table', () => {
+  it('rejects unescaped placeholders instead of sending them literally', () => {
+    const contract = makeBaseContract({
+      body: { email: '${email}' },
+      cases: [{ name: 'bad placeholder' }],
+    });
+
+    expect(() => expandContract(contract)).toThrow(ContractExpansionError);
+    expect(() => expandContract(contract)).toThrow(/placeholders are only filled for table rows/);
+  });
+
+  it('resolves $${ escapes to a literal ${', () => {
+    const contract = makeBaseContract({
+      body: { literal: '$${email}' },
+      cases: [{ name: 'escaped' }],
+    });
+
+    const expanded = expandContract(contract);
+    expect(expanded[0]!.contract.body).toEqual({ literal: '${email}' });
   });
 });
 
@@ -291,10 +320,31 @@ describe('expandContract: table expansion and templating', () => {
     });
 
     const expanded = expandContract(contract);
-    expect(expanded).toHaveLength(3);
-    expect(expanded.map((c) => c.name)).toEqual(['explicit first', 'ok row', 'row 2']);
+    expect(expanded).toHaveLength(4);
+    expect(expanded.map((c) => c.name)).toEqual([
+      'explicit first [ok row]',
+      'explicit first [row 2]',
+      'ok row',
+      'row 2',
+    ]);
 
-    const row1 = expanded[1]!;
+    // Explicit cases are templates too: each row fills the base body.
+    expect(expanded[0]!.contract.body).toMatchObject({
+      firstName: 'Arvind',
+      greeting: 'Hello Arvind!',
+      count: 42,
+      active: true,
+      note: null,
+    });
+    expect(expanded[1]!.contract.body).toMatchObject({
+      firstName: 'Priya',
+      greeting: 'Hello Priya!',
+      count: 0,
+      active: false,
+      note: 'hello',
+    });
+
+    const row1 = expanded[2]!;
     expect(row1.id).toBe('ok row');
     expect(row1.tags).toEqual(['smoke', 'positive']);
     expect(row1.contract.expectedStatus).toBe(201);
@@ -310,7 +360,7 @@ describe('expandContract: table expansion and templating', () => {
       nested: [{ flag: true }],
     });
 
-    const row2 = expanded[2]!;
+    const row2 = expanded[3]!;
     expect(row2.id).toBe('row 2');
     expect(row2.tags).toEqual(['negative']);
     expect(row2.contract.expectedStatus).toBe(200);
@@ -325,6 +375,90 @@ describe('expandContract: table expansion and templating', () => {
       mixed: 'Priya/{contactId}',
       nested: [{ flag: false }],
     });
+  });
+
+  it('templates base body and patch.set values for an explicit case with one table row', () => {
+    const contract = makeBaseContract({
+      body: { firstName: '${firstName}', email: 'base@test.com' },
+      cases: [
+        {
+          name: 'patched',
+          patch: {
+            set: {
+              email: '${email}',
+              note: 'Hello ${firstName}',
+              count: '${count}',
+            },
+          },
+        },
+      ],
+      table: {
+        columns: ['name', 'firstName', 'email', 'note', 'count'],
+        rows: [['only row', 'Arvind', 'a@test.com', 'ignored', 42]],
+      },
+    });
+
+    const expanded = expandContract(contract);
+    expect(expanded).toHaveLength(2);
+
+    const patched = expanded[0]!;
+    expect(patched.id).toBe('patched');
+    expect(patched.name).toBe('patched');
+    expect(patched.contract.body).toEqual({
+      firstName: 'Arvind',
+      email: 'a@test.com',
+      note: 'Hello Arvind',
+      count: 42,
+    });
+    expect(JSON.stringify(patched.contract.body)).not.toContain('${');
+  });
+
+  it('templates an explicit case body with table values', () => {
+    const contract = makeBaseContract({
+      body: { ignored: true },
+      cases: [
+        {
+          name: 'replaced',
+          body: { firstName: '${firstName}', count: '${count}' },
+        },
+      ],
+      table: {
+        columns: ['name', 'firstName', 'count'],
+        rows: [['only row', 'Priya', 7]],
+      },
+    });
+
+    const expanded = expandContract(contract);
+    expect(expanded[0]!.contract.body).toEqual({ firstName: 'Priya', count: 7 });
+  });
+
+  it('expands explicit cases once per table row when there are multiple rows', () => {
+    const contract = makeBaseContract({
+      body: { firstName: '${firstName}' },
+      cases: [
+        {
+          name: 'patched',
+          patch: { set: { email: '${email}' } },
+        },
+      ],
+      table: {
+        columns: ['name', 'firstName', 'email'],
+        rows: [
+          ['first row', 'Arvind', 'a@test.com'],
+          ['second row', 'Priya', 'p@test.com'],
+        ],
+      },
+    });
+
+    const expanded = expandContract(contract);
+    expect(expanded.map((c) => c.name)).toEqual([
+      'patched [first row]',
+      'patched [second row]',
+      'first row',
+      'second row',
+    ]);
+    expect(expanded[0]!.contract.body).toEqual({ firstName: 'Arvind', email: 'a@test.com' });
+    expect(expanded[1]!.contract.body).toEqual({ firstName: 'Priya', email: 'p@test.com' });
   });
 
   it('defaults table row names to 1-based "row N" when name column is absent', () => {

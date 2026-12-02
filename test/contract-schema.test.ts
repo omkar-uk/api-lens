@@ -174,7 +174,9 @@ describe('Contract schema: cases with body', () => {
       cases: [
         {
           name: 'valid',
-          fixtures: { contactId: { soql: 'SELECT Id FROM Contact WHERE Id = :id LIMIT 1', field: 'Id' } },
+          fixtures: {
+            contactId: { soql: 'SELECT Id FROM Contact WHERE Id = :id LIMIT 1', field: 'Id' },
+          },
           body: { firstName: 'Arvind', lastName: 'Sharma', email: 'arvind@test.com' },
         },
       ],
@@ -342,6 +344,63 @@ describe('Contract schema: duplicate case names', () => {
         { name: 'FIRST', body: { firstName: 'Arvind' } },
         { name: 'first', body: { lastName: 'Sharma' } },
       ],
+    };
+    const result = ContractSchema.safeParse(contract);
+    expect(result.success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Invalid: unknown keys are rejected rather than silently dropped
+// ---------------------------------------------------------------------------
+
+describe('Contract schema: unknown keys', () => {
+  it('rejects a case with misspelled keys', () => {
+    const contract = {
+      ...BASE_CONTRACT,
+      cases: [
+        {
+          name: 'typo',
+          expected_status: 400,
+          patchh: { set: { email: 'test@test.com' } },
+        },
+      ],
+    };
+    const result = ContractSchema.safeParse(contract);
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a table with an unknown key', () => {
+    const contract = {
+      ...BASE_CONTRACT,
+      table: {
+        columns: ['name'],
+        rows: [['ok']],
+        fileName: 'cases.csv',
+      },
+    };
+    const result = ContractSchema.safeParse(contract);
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a case fixture with an unknown key', () => {
+    const contract = {
+      ...BASE_CONTRACT,
+      cases: [
+        {
+          name: 'bad fixture',
+          fixtures: { contactId: { soql: 'SELECT Id FROM Contact', field: 'Id', extra: true } },
+        },
+      ],
+    };
+    const result = ContractSchema.safeParse(contract);
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a contract fixture with an unknown key', () => {
+    const contract = {
+      ...BASE_CONTRACT,
+      fixtures: { contactId: { soql: 'SELECT Id FROM Contact', field: 'Id', extra: true } },
     };
     const result = ContractSchema.safeParse(contract);
     expect(result.success).toBe(false);

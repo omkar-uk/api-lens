@@ -507,6 +507,70 @@ body:
 
 ---
 
+## Table-driven tests
+
+A contract can expand a template `body` across many inputs using `table`. Each row becomes its own test case, replacing `${column}` placeholders in `body` while leaving `{fixture}` SOQL placeholders untouched (use `$${` to emit a literal `${`).
+
+If a contract has both `cases` and `table`, each explicit case is expanded once per row as well. Placeholders in an explicit case's `body`, in the inherited base `body`, and in `patch.set` values are filled from the row. A single-row table keeps the case name; with multiple rows the name becomes `<case> [<row>]`.
+
+Special column names:
+
+- `name` — case name used in reports and `--case` filters (defaults to `row N`).
+- `expectedStatus` — per-row expected HTTP status code.
+- `tags` — comma-separated tags used by `--tag` filters.
+
+### Inline YAML table
+
+```yaml
+spec: contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts
+method: POST
+
+body:
+  firstName: '${firstName}'
+  lastName: 'Sharma'
+  email: '${email}'
+
+table:
+  columns: [name, firstName, email, expectedStatus, tags]
+  rows:
+    - [valid contact, Arvind, arvind@test.com, 200, 'smoke,positive']
+    - [invalid email, Arvind, not-an-email, 400, negative]
+```
+
+### CSV-backed table (`table.file`)
+
+You can also store rows in an RFC 4180 CSV file via `table.file`, resolved relative to the contract file (must remain inside the contract's directory tree, up to 1 MB and 1,000 rows):
+
+```yaml
+spec: contacts.v1.api.yaml
+endpoint: /services/apexrest/contacts
+method: POST
+
+body:
+  firstName: '${firstName}'
+  age: '${age}'
+  active: '${active}'
+  note: '${note}'
+
+table:
+  file: data/contacts.csv
+```
+
+`data/contacts.csv`:
+
+```csv
+name,firstName,age:number,active:boolean,note:string,expectedStatus,tags
+valid contact,Arvind,30,true,12345,200,"smoke,positive"
+missing age,"Priya, Jr.",,false,"Line 1
+Line 2",400,negative
+```
+
+- The first row provides the column headers (if `columns` is also set in YAML, it must match the CSV header exactly).
+- Untyped columns and `:string` columns stay strings; `expectedStatus`, `:number`, and `:boolean` convert cells to numbers, booleans, or `null` (when empty or `null`).
+
+---
+
 ## OpenAPI specification requirements
 
 - OpenAPI version **3.0.x**

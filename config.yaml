@@ -1,65 +1,104 @@
 # yaml-language-server: $schema=./api-lens.schema.json
-schemaVersion: 1
+# api-lens configuration. Precedence: schema defaults < this file < profile < environment < CLI flags.
+# Uncommented lines are active; commented lines are optional examples (value shown is the default unless noted).
+schemaVersion: 1 # Config format version; must be 1.
 
+# --- Salesforce org connection ---
 org:
-  loginUrl: https://test.salesforce.com
-  auth: jwt
-  apiVersion: '61.0'
-  allowProduction: true
+  loginUrl: https://test.salesforce.com # OAuth login host (use https://login.salesforce.com only for production/Developer Edition orgs).
+  auth: jwt # How api-lens logs in: "jwt" (SF_* env vars) or "sf-cli" (reuse an org authorised in the Salesforce CLI).
+  apiVersion: '61.0' # Salesforce REST API version used for SOQL and Apex REST calls, as "NN.N".
+  # timeoutMs: 30000 # Timeout in milliseconds for each Salesforce HTTP call.
+  allowProduction: true # false blocks production orgs; true lets api-lens run against any org, so check your target first.
 
+# --- Salesforce CLI metrics (CPU, SOQL, DML, heap from Apex debug logs) ---
 metrics:
-  enabled: false
-  soqlDetails: false
-  source: sf-cli
-  required: false
-  warnAtPercent: 80
-  waitMs: 15000
-  deleteLogs: false
+  enabled: false # Master switch for collecting metrics; the --metrics / --no-metrics flags override it.
+  soqlDetails: false # Also collect the SOQL queries the endpoint ran (creates a short-lived trace flag in the org).
+  source: sf-cli # Where metrics come from; "sf-cli" is the only supported source.
+  required: false # true: failing to collect metrics fails the run (exit 2); false: it only adds a warning.
+  warnAtPercent: 80 # Warn when any governor limit usage reaches this percentage (1-100).
+  waitMs: 15000 # How long to wait for the Apex debug log to appear, in milliseconds.
+  deleteLogs: false # Delete the Apex debug logs api-lens read after collecting metrics.
   sfCli:
-    command: sf
-    session: bridge
-    targetOrg: null
-    allowUserMismatch: false
-  thresholds:
-    cpuTimeMs: {}
-    soqlQueries: {}
-    heapBytes: {}
+    command: sf # Salesforce CLI executable name or absolute path.
+    session: bridge # "bridge": hand api-lens's token to the CLI in a temp dir; "target-org": use your own authorised org.
+    targetOrg: null # Alias or username of the CLI org; required when session is "target-org" or org.auth is "sf-cli".
+    allowUserMismatch: false # true: continue (with a warning) if the CLI user differs from the JWT user.
+  thresholds: # Optional limits on collected metrics; warn must be <= fail, both are positive integers.
+    cpuTimeMs: {} # CPU time in ms, for example { warn: 5000, fail: 9000 }.
+    soqlQueries: {} # Number of SOQL queries, for example { warn: 50, fail: 90 }.
+    heapBytes: {} # Heap size in bytes, for example { warn: 4000000, fail: 5500000 }.
 
+# --- Where contract files are found ---
 contracts:
-  include: ['src/**/*.contract.yaml']
+  # root: . # Directory the include/exclude globs are resolved from.
+  include: ['src/**/*.contract.yaml'] # Glob patterns of contract files to run when no paths are given on the command line.
+  # exclude: [] # Glob patterns to skip, for example ['**/draft/**'].
 
+# --- How runs are executed ---
 run:
-  failFast: false
-  retries: 1
+  failFast: false # true: stop after the first failing contract.
+  # concurrency: 1 # Number of contracts run in parallel (minimum 1).
+  retries: 1 # Retry attempts for network errors (0-5); the endpoint request is retried only for GET.
+  # repeat: 1 # Run every contract this many times (minimum 1), useful for timing checks.
 
+# --- Response validation rules ---
 validation:
-  expectedStatus: 2xx
-  allowExtraFields: false
-  checkRequestBody: true
-  circularRefs: warn
+  expectedStatus: 2xx # Accepted status: "2xx", one code like 200, or a list like [200, 201].
+  allowExtraFields: false # false: response properties missing from the schema are errors; true: they are ignored.
+  checkRequestBody: true # Validate the request body against the spec before sending it.
+  circularRefs: warn # How to treat circular $ref in the spec: "warn" or "error".
+  # warningsAsErrors: false # true: any warning makes the run fail.
 
+# --- Response-time limits ---
 thresholds:
-  responseTimeMs: { warn: 1000, fail: 3000 }
+  responseTimeMs: { warn: 1000, fail: 3000 } # Warn above 1000 ms, fail above 3000 ms; either key is optional, warn <= fail.
 
+# --- SOQL fixtures ---
 fixtures:
-  onEmpty: error
+  onEmpty: error # What to do when a fixture query returns no rows: "error" or "skip".
+  # requireLimit: true # Require every fixture SOQL to contain LIMIT.
+  # cache: true # Cache identical fixture SOQL queries within a single run.
 
+# --- Safety ---
 safety:
-  allowWriteMethods: true # your POST and PUT contracts need this
-  redact: [email, phone]
+  allowWriteMethods: true # Allow POST/PUT/DELETE contracts to run (they change org data); your POST and PUT contracts need this.
+  redact: [email, phone] # Field names whose values are shown as [redacted] in output and reports.
 
+# --- Output and reports ---
 output:
-  format: auto
-  reportFile: reports/api-lens.json
-  verbose: true
-  ui: true
+  format: auto # "auto" (TUI on a terminal, plain otherwise), "table", "json", "junit" or "markdown".
+  # color: true # Use ANSI colours (also disabled by NO_COLOR or --no-color).
+  # ascii: false # Use ASCII markers instead of Unicode symbols.
+  # animation: true # Animate the TUI spinner and reveal.
+  ui: true # Allow the interactive TUI when running on a terminal with one contract.
+  # inspect: false # Open the error browser in the TUI after a failed response.
+  verbose: true # Show pipeline notes, request/response bodies and full error detail.
+  reportFile: reports/api-lens.json # Where the JSON (or JUnit) report is written; omit to print to stdout.
+  # markdownReportFile: reports/api-lens-validation.md # Markdown report destination; omit for a timestamped file under reports/.
 
-failOn: [schema, status, threshold]
+# --- What counts as a failure ---
+failOn: [schema, status, threshold] # Categories that fail the run; others become warnings. Allowed: schema, status, threshold, warnings.
 
+# --- Named overrides, selected with --profile <name> or API_LENS_PROFILE ---
+# A profile may override any section above (org, contracts, run, validation, thresholds,
+# fixtures, safety, output, metrics) and failOn, but only the keys it names.
 profiles:
   ci:
-    run: { failFast: true }
-    output: { format: junit, reportFile: reports/junit.xml }
+    run: { failFast: true } # Stop at the first failure in CI.
+    output: { format: junit, reportFile: reports/junit.xml } # Emit JUnit XML for CI test reporting.
   markdown:
-    run: { failFast: true }
-    output: { format: markdown, markdownReportFile: reports/api-lens-validation.md }
+    run: { failFast: true } # Stop at the first failure.
+    output: { format: markdown, markdownReportFile: reports/api-lens-validation.md } # Write a Markdown report.
+  # metrics:
+  #   metrics: { enabled: true, soqlDetails: true } # Turn on metrics for deeper runs.
+  #   run: { concurrency: 3 }
+  # strict:
+  #   validation: { warningsAsErrors: true, circularRefs: error } # Treat warnings and circular refs as failures.
+  #   failOn: [schema, status, threshold, warnings]
+
+# --- Reserved for later features: accepted but ignored today ---
+# generate: {}
+# diff: {}
+# explain: {}

@@ -78,11 +78,13 @@ export const ThresholdsSchema = ThresholdsBase.refine(
 
 /**
  * Fixture management configuration.
- * Controls how fixtures are handled when empty (error or skip) and whether a limit is required.
+ * Controls how fixtures are handled when empty (error or skip), whether a limit is required,
+ * and whether identical fixture SOQL queries are cached within a single run.
  */
 export const FixturesSchema = z.strictObject({
   onEmpty: z.enum(['error', 'skip']).default('error'),
   requireLimit: z.boolean().default(true),
+  cache: z.boolean().default(true),
 });
 
 /**
@@ -231,7 +233,12 @@ export const ConfigSchemaBase = z.strictObject({
   explain: Reserved,
 });
 
+// Ensures that when using sf-cli authentication or a target-org session,
+    // the target organization ID is required both at the root config level
+    // and within every profile's merged metrics configuration.
 export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
+// Root-level check: if the org uses sf-cli auth or the metrics session
+// is target-org, then targetOrg must be provided at the top level.
   if (
     (config.org.auth === 'sf-cli' || config.metrics.sfCli.session === 'target-org') &&
     config.metrics.sfCli.targetOrg === null
@@ -244,12 +251,17 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
     });
   }
 
+// Iterate over every defined profile to validate its merged metrics config.
   for (const [name, profile] of Object.entries(config.profiles)) {
+// Deep-merge the base org/metrics with the profile's overrides so we
+// validate the effective (resolved) configuration for this profile.
     const effective = deepMerge(
       { org: config.org, metrics: config.metrics },
       { org: profile.org ?? {}, metrics: profile.metrics ?? {} }
     );
 
+// Parse the merged metrics with Zod's MetricsSchema (which already validates
+// threshold ordering: warn <= fail). If invalid, add an issue and skip this profile.
     const metrics = MetricsSchema.safeParse(effective.metrics);
     if (!metrics.success) {
       context.addIssue({
@@ -260,6 +272,8 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
       continue;
     }
 
+// Per-profile check: after merging, if the effective org auth is sf-cli
+// or the session is target-org, then targetOrg must be provided in this profile's metrics.
     if (
       (effective.org.auth === 'sf-cli' || metrics.data.sfCli.session === 'target-org') &&
       metrics.data.sfCli.targetOrg === null
