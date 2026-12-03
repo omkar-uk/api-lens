@@ -6,7 +6,7 @@
  * by the shared zod schema.
  */
 
-import type { Contract } from '../contract/schema.js';
+import type { Contract } from './schema.js';
 
 export interface ResolvedContract {
   /** File path, or `<file> > <case name>` once cases exist. */

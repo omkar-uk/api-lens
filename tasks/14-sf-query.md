@@ -8,15 +8,19 @@
 **Depends on:** Task 13
 
 ## Read
+
 `src/salesforce/client.ts` (existing fixture SOQL checks: `requireLimit`, single statement), `src/config/schema.ts` (testCases), `tasks/NOTES.md`.
 
 ## Do
+
 Create `src/contracts/sf-query.ts`:
+
 - `buildTestCaseQuery(config)`: for `custom-metadata`/`custom-setting` return `SELECT <distinct validated field columns> FROM <object> [WHERE ...] [ORDER BY ...] LIMIT <n>`; for `soql` return the user's `query` after validation. Column names come only from the validated `fields` mapping, never from row data.
 - `assertSafeSelect(soql)`: single `SELECT` only; strip comments first; reject `;`, DML keywords, `FOR UPDATE`, `FOR VIEW`, `FOR REFERENCE`, `UPDATE TRACKING`, `UPDATE VIEWSTAT`; require a `LIMIT`; reject unbalanced quotes. Reuse the existing fixture SOQL validator where it already does this (do not duplicate; extend it if needed).
 - The user-provided `where` and `orderBy` are trusted config but must pass the same checks (they are embedded in a single SELECT, so `;`, comments and a second statement must be rejected).
 
 ## Tests
+
 Table-driven: accepted queries and many rejected ones (stacked statements, comments hiding clauses, FOR UPDATE, missing LIMIT, quote tricks), builder output per provider.
 
 **Suggested commit:** `feat(sf-source): safe test-case query builder`

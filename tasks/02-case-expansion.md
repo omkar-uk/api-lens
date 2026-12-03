@@ -8,23 +8,26 @@
 **Depends on:** Task 01
 
 ## Read
+
 `src/contract/schema.ts` (the type, after Task 01), `tasks/NOTES.md`.
 
 ## Do
+
 Create `src/contract/expand.ts` with a pure function (no I/O, no network):
 
 ```ts
 export interface ExpandedCase {
-  id: string;            // `default` when the contract has no cases/table, else the case name
+  id: string; // `default` when the contract has no cases/table, else the case name
   name: string;
   skipped?: string | true;
   tags: string[];
-  contract: Contract;    // a full single-body Contract: no `cases`, no `table`
+  contract: Contract; // a full single-body Contract: no `cases`, no `table`
 }
 export function expandContract(contract: Contract): ExpandedCase[];
 ```
 
 Semantics:
+
 - No `cases` and no `table`: return one case, id `default`, contract unchanged.
 - `cases` first (in order), then `table` rows. All names unique across both; clash = throw a typed `ContractExpansionError` naming the duplicate.
 - Base body = contract `body`. Case `body` replaces it. Case `patch` deep-clones the base body then applies `set` (dotted paths, creating objects, arrays by numeric segment) and `remove`. Reject `__proto__`, `constructor`, `prototype` path segments.
@@ -38,9 +41,11 @@ Semantics:
 - Output contracts have `cases` and `table` removed.
 
 ## Tests
+
 Every rule above, including prototype-pollution path rejection, typed substitution, escape, duplicate names, and "contract without cases returns the same contract object content".
 
 ## Don't
+
 Do not call it from the runner yet.
 
 **Suggested commit:** `feat(contract): pure case expansion with patch and table templating`

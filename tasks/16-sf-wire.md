@@ -8,9 +8,11 @@
 **Depends on:** Tasks 04, 12, 15
 
 ## Read
+
 `src/cli.ts`, `src/contracts/salesforce-source.ts`, `src/contracts/writer.ts` (Task 11), `tasks/NOTES.md`.
 
 ## Do
+
 - When `contracts.source` includes `salesforce`: resolve the shared session once, run the source, merge with other sources, dedupe ids, then run the existing worker pool. Production guard, write gate (a row with POST/PUT/DELETE is refused when `safety.allowWriteMethods` is false, as a clear per-case tool error), `requireLimit` on fixture SOQL from rows, retries and metrics all apply to these contracts.
 - `origin` shows in console, TUI, JSON (`source`/`origin` optional keys), JUnit and Markdown (`sf:ApiLens_TestCase__mdt/<id>`).
 - `testCases.saveTo` (and `--save-contracts <dir>`): write each resolved contract with the Task 11 writer so the exact tests that ran can be reviewed or replayed offline. Same path-safety rules.
@@ -18,6 +20,7 @@
 - If the source needs Salesforce but `org` credentials are missing, fail early with the existing missing-env message, before running anything.
 
 ## Tests
+
 Fake client end to end: mixed `files + salesforce`, a failing row, write-gate refusal, saveTo round trip, filters `--case/--tag`.
 
 **Suggested commit:** `feat(validate): salesforce test-case source`

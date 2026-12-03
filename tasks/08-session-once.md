@@ -8,12 +8,15 @@
 **Depends on:** Task 04
 
 ## Read
+
 `src/sfcli/session.ts` (`resolveSessionPlan`, production guard), `src/pipeline/steps/salesforce.ts` (`authenticate`), `src/commands/validate.ts`, `src/cli.ts`, `tasks/NOTES.md`.
 
 ## Why
+
 Org-based sources must query Salesforce before any contract runs, and many cases per endpoint must not re-authenticate each time.
 
 ## Do
+
 - Add `src/contracts/session.ts` that creates a per-run session holder: lazily resolves auth once (JWT or sf-cli, bridge/target-org rules, production guard, userinfo) and exposes `{ accessToken, instanceUrl, apiVersion, ... }` plus a `refresh()` that is single-flight (concurrent callers share one refresh).
 - The `authenticate` step uses the shared holder when one is provided in the run input; otherwise behaves exactly as today (single `validateCommand` calls keep working).
 - Metrics/bridge sessions stay per contract (they are tied to a request); only the API session is shared.
@@ -21,6 +24,7 @@ Org-based sources must query Salesforce before any contract runs, and many cases
 - Files-only runs must make exactly the same network calls as before (assert in a test: one authentication for N contracts is allowed only if it was already the case; otherwise keep per-contract auth when the shared holder is absent).
 
 ## Tests
+
 Concurrent contracts -> one login; refresh single-flight; production guard still blocks; token never appears in output.
 
 **Suggested commit:** `refactor(auth): shared per-run Salesforce session`

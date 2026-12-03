@@ -8,9 +8,11 @@
 **Depends on:** All previous tasks
 
 ## Read
+
 `tasks/NOTES.md`, `README.md`, `config.yaml`.
 
 ## Do
+
 - Run `npm run typecheck && npm run lint && npm test && npm run format:check && npm run build`.
 - Run `npm run schema` and confirm `api-lens.schema.json` has no diff (config schema and JSON schema in sync); validate `config.yaml` against it.
 - Regression: with `contracts.source: files` and the three sample contracts, outputs (plain, `--json`, JUnit, Markdown, TUI frames if testable, exit codes 0/1/2) are identical to before Task 01 (compare with `git stash`/a checkout of the commit before Task 01).
@@ -18,6 +20,7 @@
 - Produce a short summary: what was verified against fakes vs a real org, Salesforce behaviour that is assumed and still unverified (querying `__mdt`/`__c` as the integration user, long text area size), and open follow-ups.
 
 ## Don't
+
 No new features.
 
 **Suggested commit:** `chore: final verification and docs`

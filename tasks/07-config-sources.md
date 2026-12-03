@@ -8,18 +8,23 @@
 **Depends on:** Task 04
 
 ## Read
+
 `src/config/schema.ts`, `src/config/resolve.ts`, `src/config/env.ts`, `src/cli.ts` (flag handling with `getOptionValueSource`), `config.yaml`, `tasks/NOTES.md`.
 
 ## Do (configuration only; the only source that works is `files`)
+
 Add to the zod schema (strict objects, `.prefault`, same conventions). The `generate` and `testCases` sections come in Tasks 09 and 13, not here:
+
 ```yaml
 contracts:
-  source: files          # files | generate | salesforce, or a list: [files, salesforce]
+  source: files # files | generate | salesforce, or a list: [files, salesforce]
 ```
+
 So in this task add ONLY `contracts.source` (enum or non-empty unique list; normalised to an array in the resolved config), the CLI flag `--source <files|generate|salesforce>` (repeatable or comma separated; provenance `cli-flag`), env `API_LENS_CONTRACT_SOURCE` (blank ignored), profile override support, `config show` provenance, `config.yaml` comment, README config section, regenerated `api-lens.schema.json`.
 Selecting `generate` or `salesforce` before they exist must fail with a clear "not implemented yet" tool error (exit 2) so nothing silently does the wrong thing.
 
 ## Tests
+
 Schema, precedence file < profile < env < flag, normalisation, blank env, invalid values.
 
 **Suggested commit:** `feat(config): contracts.source option`

@@ -2,16 +2,11 @@
  * Shared steps: talk to Salesforce (authenticate, run fixture SOQL).
  */
 
-import { getAuthCredentials, loadAuthOptionsFromEnv } from '../../auth/jwt.js';
 import type { Contract } from '../../contract/schema.js';
 import type { RuntimeConfig } from '../../config/resolve.js';
 import type { SoqlExecution, ValidationError } from '../../report/index.js';
-import {
-  assertResolvedOrgIsSandbox,
-  getUserInfo,
-  SalesforceSessionExpiredError,
-  type SessionPlan,
-} from '../../sfcli/session.js';
+import type { SessionPlan } from '../../sfcli/session.js';
+import { establishSession, isSessionExpired, type SessionHolder } from '../../contract/session.js';
 import {
   fetchFixtures,
   NoTestDataError,
@@ -28,7 +23,7 @@ const MISSING_ENV_PREFIX = 'Missing required environment variable:';
 export const authenticate: Step<
   'authentication',
   never,
-  { config: RuntimeConfig; sessionPlan: SessionPlan },
+  { config: RuntimeConfig; sessionPlan: SessionPlan; sessionHolder?: SessionHolder },
   {
     accessToken: string;
     instanceUrl: string;
@@ -43,117 +38,20 @@ export const authenticate: Step<
     sessionPlan.auth === 'sf-cli'
       ? ['Using the configured Salesforce CLI session', 'Verifying Salesforce user identity']
       : ['Establishing Salesforce JWT Bearer session', 'Waiting for Salesforce OAuth response'],
-  run: async (input: { config: RuntimeConfig; sessionPlan: SessionPlan }, tools) => {
-    const config = input.config;
-    const sessionPlan = input.sessionPlan;
-    let accessToken: string;
-    let instanceUrl: string;
-    let cliIsSandbox: boolean | undefined;
-    if (sessionPlan.auth === 'sf-cli') {
-      if (!sessionPlan.org.accessToken)
-        throw new Error('Salesforce CLI did not provide an access token for the selected org.');
-      ({ accessToken, instanceUrl } = sessionPlan.org);
-      cliIsSandbox = sessionPlan.org.isSandbox;
-    } else {
-      const credentials = await getAuthCredentials(
-        loadAuthOptionsFromEnv(config.org.loginUrl),
-        config.org.timeoutMs,
-        config.run.retries,
-        (attempt) => {
-          if (config.output.verbose)
-            tools.note(`Retrying Salesforce authentication (attempt ${attempt})`);
-        }
-      );
-      accessToken = credentials.accessToken;
-      instanceUrl = credentials.instanceUrl;
-    }
-    let identity:
-      { username: string; orgId: string; userId: string; isSandbox?: boolean } | undefined;
-    const authWarnings: ValidationError[] = [];
-    let metricsAttributionBestEffort = false;
-    if (
-      (config.metrics.enabled || config.metrics.soqlDetails) &&
-      sessionPlan.auth === 'jwt' &&
-      sessionPlan.sfSession === 'target-org'
-    ) {
-      const actual = await getUserInfo(instanceUrl, accessToken, config.org.timeoutMs);
-      const sfOrg = sessionPlan.sfOrg;
-      if (!sfOrg)
-        throw new Error('Could not read the configured Salesforce CLI target org identity.');
-      const matches =
-        actual.orgId.toLowerCase() === sfOrg.orgId.toLowerCase() &&
-        actual.username.toLowerCase() === sfOrg.username.toLowerCase();
-      if (!matches && !sessionPlan.allowUserMismatch)
-        throw new Error(
-          `Salesforce session mismatch: api-lens authenticated as ${actual.username} in org ${actual.orgId}, while sf CLI target-org is ${sfOrg.username} in org ${sfOrg.orgId}. Set metrics.sfCli.allowUserMismatch: true to continue.`
-        );
-      if (!matches) {
-        metricsAttributionBestEffort = true;
-        authWarnings.push({
-          category: 'metrics',
-          field: 'metrics.attribution',
-          message: `Metrics may not belong to the tested user: api-lens is ${actual.username}, sf CLI target-org is ${sfOrg.username}.`,
-        });
-      }
-      identity = {
-        ...actual,
-        ...(sfOrg.isSandbox !== undefined ? { isSandbox: sfOrg.isSandbox } : {}),
-      };
-    } else if (
-      config.metrics.enabled ||
-      config.metrics.soqlDetails ||
-      sessionPlan.auth === 'sf-cli'
-    ) {
-      let actual: Awaited<ReturnType<typeof getUserInfo>>;
-      try {
-        actual = await getUserInfo(instanceUrl, accessToken, config.org.timeoutMs);
-      } catch (error) {
-        if (
-          sessionPlan.auth !== 'sf-cli' ||
-          !(error instanceof SalesforceSessionExpiredError) ||
-          !sessionPlan.refresh
-        )
-          throw error;
-        const refreshed = await sessionPlan.refresh();
-        if (!refreshed.accessToken)
-          throw new Error('Salesforce CLI did not return a refreshed access token.', {
-            cause: error,
-          });
-        sessionPlan.org = refreshed;
-        accessToken = refreshed.accessToken;
-        instanceUrl = refreshed.instanceUrl;
-        cliIsSandbox = refreshed.isSandbox;
-        actual = await getUserInfo(instanceUrl, accessToken, config.org.timeoutMs);
-      }
-      identity = { ...actual, ...(cliIsSandbox !== undefined ? { isSandbox: cliIsSandbox } : {}) };
-      if (sessionPlan.auth === 'sf-cli') {
-        const matches =
-          actual.orgId.toLowerCase() === sessionPlan.org.orgId.toLowerCase() &&
-          actual.username.toLowerCase() === sessionPlan.org.username.toLowerCase();
-        if (!matches)
-          throw new Error(
-            'Salesforce CLI org details did not match the resolved Salesforce session.'
-          );
-      }
-    }
-    const isSandbox = await assertResolvedOrgIsSandbox(
-      instanceUrl,
-      accessToken,
-      config.org.apiVersion,
-      config.org.timeoutMs,
-      config.org.allowProduction,
-      sessionPlan.auth === 'sf-cli' ? cliIsSandbox : undefined,
-      config.metrics.enabled || config.metrics.soqlDetails || sessionPlan.auth === 'sf-cli'
-    );
-    if (identity && sessionPlan.auth === 'sf-cli' && isSandbox !== undefined)
-      identity = { ...identity, isSandbox };
+  run: async (input, tools) => {
+    const note = (message: string): void => tools.note(message);
+    // With a run-scoped holder the login happens once and is shared; without
+    // one (a single validateCommand call) every run logs in on its own.
+    const session = input.sessionHolder
+      ? await input.sessionHolder.get(note)
+      : await establishSession(input.config, input.sessionPlan, note);
     return {
-      accessToken,
-      instanceUrl,
-      sessionPlan,
-      authWarnings,
-      ...(metricsAttributionBestEffort ? { metricsAttributionBestEffort: true } : {}),
-      ...(identity ? { identity } : {}),
+      accessToken: session.accessToken,
+      instanceUrl: session.instanceUrl,
+      sessionPlan: session.sessionPlan,
+      authWarnings: session.authWarnings,
+      ...(session.metricsAttributionBestEffort ? { metricsAttributionBestEffort: true } : {}),
+      ...(session.identity ? { identity: session.identity } : {}),
     };
   },
   success: ({ sessionPlan }) => [
@@ -176,6 +74,7 @@ export const fetchSoqlFixtures: Step<
     apiVersion: string | undefined;
     config: RuntimeConfig;
     fixtureCache?: Map<string, Promise<string>>;
+    sessionHolder?: SessionHolder;
   },
   { fixtures: Record<string, string>; fixtureQueries?: SoqlExecution[] }
 > = {
@@ -188,16 +87,12 @@ export const fetchSoqlFixtures: Step<
         : `Running ${count} SOQL ${count === 1 ? 'query' : 'queries'}`,
     ];
   },
-  run: async ({ contract, accessToken, instanceUrl, apiVersion, config, fixtureCache }, tools) => {
+  run: async (
+    { contract, accessToken, instanceUrl, apiVersion, config, fixtureCache, sessionHolder },
+    tools
+  ) => {
     const version = apiVersion ?? '61.0';
     const fixtureQueries: SoqlExecution[] = [];
-    const clientConfig: SalesforceClientConfig = {
-      accessToken,
-      instanceUrl,
-      apiVersion: version,
-      timeoutMs: config.org.timeoutMs,
-      retries: config.run.retries,
-    };
     const onRetry = (attempt: number): void => {
       if (config.output.verbose) tools.note(`Retrying fixture request (attempt ${attempt})`);
     };
@@ -215,20 +110,42 @@ export const fetchSoqlFixtures: Step<
       fixtureQueries.push(detail);
     };
 
-    try {
+    const fetchAll = async (token: string, url: string): Promise<Record<string, string>> => {
+      const clientConfig: SalesforceClientConfig = {
+        accessToken: token,
+        instanceUrl: url,
+        apiVersion: version,
+        timeoutMs: config.org.timeoutMs,
+        retries: config.run.retries,
+      };
       const entries = Object.entries(contract.fixtures);
-      const fixtures =
-        config.fixtures.cache && fixtureCache && entries.length > 0
-          ? await fetchFixturesWithCache(
-              entries,
-              fixtureCache,
-              instanceUrl,
-              version,
-              clientConfig,
-              onRetry,
-              onQuery
-            )
-          : await fetchFixtures(contract.fixtures, clientConfig, onRetry, onQuery);
+      return config.fixtures.cache && fixtureCache && entries.length > 0
+        ? fetchFixturesWithCache(
+            entries,
+            fixtureCache,
+            url,
+            version,
+            clientConfig,
+            onRetry,
+            onQuery
+          )
+        : fetchFixtures(contract.fixtures, clientConfig, onRetry, onQuery);
+    };
+
+    try {
+      // Another work item may already have refreshed the shared session.
+      const latest = sessionHolder?.current();
+      const token = latest?.accessToken ?? accessToken;
+      const url = latest?.instanceUrl ?? instanceUrl;
+      let fixtures: Record<string, string>;
+      try {
+        fixtures = await fetchAll(token, url);
+      } catch (error) {
+        if (!sessionHolder || !isSessionExpired(error)) throw error;
+        // One shared refresh, then one retry.
+        const fresh = await sessionHolder.refresh(token);
+        fixtures = await fetchAll(fresh.accessToken, fresh.instanceUrl);
+      }
       return {
         fixtures,
         ...(fixtureQueries.length > 0 ? { fixtureQueries } : {}),

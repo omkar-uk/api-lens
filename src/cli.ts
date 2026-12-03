@@ -7,6 +7,7 @@ import { TuiPresenter } from './tui/index.js';
 import 'dotenv/config';
 import { resolveConfig } from './config/config-loader.js';
 import { loadYaml } from './config/yaml-loader.js';
+import { parseSourceList } from './config/env.js';
 import { ConfigSchema } from './config/schema.js';
 import type { RuntimeConfig } from './config/resolve.js';
 import { z } from 'zod';
@@ -19,7 +20,8 @@ import type { RunOutcome } from './validation/events.js';
 import type { ValidationPresenter } from './validation/presenter.js';
 import { ConsolePresenter } from './validation/presenter.js';
 import { createSfRunner } from './sfcli/runner.js';
-import { assertSfCliUsable } from './sfcli/session.js';
+import { assertSfCliUsable, resolveSessionPlan } from './sfcli/session.js';
+import { createSessionHolder } from './contract/session.js';
 import { safeDiagnostic } from './report/sanitize.js';
 import {
   buildContractWorkItems,
@@ -32,6 +34,8 @@ export { ExitCode } from './constants.js';
 
 const program = new Command();
 const API_LENS_VERSION = '0.1.0';
+const SOURCE_HELP =
+  'Contract source: files, generate or salesforce (repeatable or comma separated)';
 
 const configCommand = program.command('config').description('Inspect and validate configuration.');
 configCommand
@@ -41,6 +45,7 @@ configCommand
   .option('--profile <name>')
   .option('--metrics', 'Show the resolved config with metrics enabled')
   .option('--no-metrics', 'Show the resolved config with metrics disabled')
+  .option('--source <source>', SOURCE_HELP, collectSource)
   .action(async (options, command) => {
     try {
       const config = await resolveConfig({
@@ -49,6 +54,10 @@ configCommand
           config: options.config,
           profile: options.profile,
           metrics: command.getOptionValueSource('metrics') === 'cli' ? options.metrics : undefined,
+          source:
+            command.getOptionValueSource('source') === 'cli'
+              ? parseSourceList(options.source ?? [])
+              : undefined,
         },
         env: process.env,
       });
@@ -122,6 +131,7 @@ program
   .option('--metrics', 'Collect Salesforce CLI metrics for endpoint requests')
   .option('--no-metrics', 'Disable Salesforce CLI metrics for endpoint requests')
   .option('--soql-details', 'Collect Apex-side SOQL details from a Salesforce debug log')
+  .option('--source <source>', SOURCE_HELP, collectSource)
   .option(
     '--case <name>',
     'Run only cases with this name (repeatable, case-insensitive)',
@@ -173,9 +183,14 @@ Exit codes:
           metrics: command.getOptionValueSource('metrics') === 'cli' ? options.metrics : undefined,
           soqlDetails:
             command.getOptionValueSource('soqlDetails') === 'cli' ? options.soqlDetails : undefined,
+          source:
+            command.getOptionValueSource('source') === 'cli'
+              ? parseSourceList(options.source ?? [])
+              : undefined,
         },
         env: process.env,
       });
+      assertSourcesImplemented(config.contracts.source);
       const settings: RuntimeConfig = config;
       const output = settings.output;
       const explicitJson = command.getOptionValueSource('json') === 'cli' && options.json === true;
@@ -235,6 +250,11 @@ Exit codes:
       };
 
       const fixtureCache = new Map<string, Promise<string>>();
+      // One lazy Salesforce login for the whole run, shared by every work item.
+      const sessionHolder = createSessionHolder({
+        config,
+        sessionPlan: await resolveSessionPlan(config, sfRunner, sfPreflight),
+      });
       const validateOptions: ValidateOptions = {
         config,
         verbose: settings.output.verbose,
@@ -243,6 +263,7 @@ Exit codes:
         sfRunner,
         ...(sfPreflight ? { sfPreflight } : {}),
         fixtureCache,
+        sessionHolder,
       };
       let highest = 0;
       const outcomes: {
@@ -372,6 +393,19 @@ Exit codes:
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
+}
+
+function collectSource(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
+
+/** Sources that exist today; the others are accepted by the config but not built yet. */
+function assertSourcesImplemented(sources: readonly string[]): void {
+  const missing = sources.filter((source) => source !== 'files');
+  if (missing.length > 0)
+    throw new Error(
+      `contracts.source "${missing.join('", "')}" is not implemented yet. Use "files" for now.`
+    );
 }
 
 function runWorkItem(

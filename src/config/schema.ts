@@ -1,6 +1,7 @@
 // src/config/schema.ts
 import { z } from 'zod';
 import { deepMerge } from './merge.js';
+import { checkFixtureSoql } from './soql.js';
 
 /**
  * Organization/Salesforce connection configuration.
@@ -22,7 +23,35 @@ export const OrgSchema = z.strictObject({
  * Contract file discovery configuration.
  * Specifies where to find contract files, which patterns to include, and which to exclude.
  */
+export const CONTRACT_SOURCES = ['files', 'generate', 'salesforce'] as const;
+const ContractSourceSchema = z.enum(CONTRACT_SOURCES);
+
+/**
+ * Where contracts come from: one source or a non-empty list of unique sources.
+ * Always normalised to an array in the parsed config.
+ */
+const ContractSourceListSchema = z
+  .union(
+    [
+      ContractSourceSchema,
+      z
+        .array(ContractSourceSchema)
+        .min(1)
+        .refine((list) => new Set(list).size === list.length, {
+          message: 'contracts.source must not list the same source twice',
+        }),
+    ],
+    {
+      error: () =>
+        `contracts.source must be one of ${CONTRACT_SOURCES.join(', ')}, or a non-empty list of unique sources`,
+    }
+  )
+  .transform((value): (typeof CONTRACT_SOURCES)[number][] =>
+    Array.isArray(value) ? value : [value]
+  );
+
 export const ContractsSchema = z.strictObject({
+  source: ContractSourceListSchema.prefault('files'),
   root: z.string().default('.'),
   include: z.array(z.string()).default(['**/*.contract.yaml']),
   exclude: z.array(z.string()).default([]),
@@ -184,6 +213,76 @@ const MetricsProfileSchema = z.strictObject({
   thresholds: MetricsThresholdsBase.partial().optional(),
 });
 
+const WRITE_METHODS = ['POST', 'PUT', 'DELETE'] as const;
+
+const FixtureDefaultSchema = z.strictObject({
+  soql: z.string().trim().min(1),
+  field: z.string().trim().min(1),
+});
+
+/**
+ * Contract generation from OpenAPI specifications (`contracts.source: generate`).
+ */
+const GenerateFields = {
+  spec: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  outDir: z.string().min(1),
+  overwrite: z.boolean(),
+  methods: z.array(z.enum(['GET', 'POST', 'PUT', 'DELETE'])).min(1),
+  include: z.array(z.string().min(1)),
+  exclude: z.array(z.string().min(1)),
+  fixtureDefaults: z.record(z.string(), FixtureDefaultSchema),
+  bodyFrom: z.enum(['example', 'schema', 'none']),
+  bodyBindings: z.record(z.string(), z.string().min(1)),
+  onMissing: z.enum(['skip', 'error']),
+};
+
+export const GenerateSchema = z.strictObject({
+  spec: GenerateFields.spec.optional(),
+  outDir: GenerateFields.outDir.default('contracts/generated'),
+  overwrite: GenerateFields.overwrite.default(false),
+  methods: GenerateFields.methods.default(['GET']),
+  include: GenerateFields.include.default(['/services/apexrest/**']),
+  exclude: GenerateFields.exclude.default([]),
+  fixtureDefaults: GenerateFields.fixtureDefaults.default({}),
+  bodyFrom: GenerateFields.bodyFrom.default('example'),
+  bodyBindings: GenerateFields.bodyBindings.default({}),
+  onMissing: GenerateFields.onMissing.default('skip'),
+});
+
+// Profiles name only the keys they override; defaults must not be injected.
+const GenerateProfileSchema = z.strictObject({
+  spec: GenerateFields.spec.optional(),
+  outDir: GenerateFields.outDir.optional(),
+  overwrite: GenerateFields.overwrite.optional(),
+  methods: GenerateFields.methods.optional(),
+  include: GenerateFields.include.optional(),
+  exclude: GenerateFields.exclude.optional(),
+  fixtureDefaults: GenerateFields.fixtureDefaults.optional(),
+  bodyFrom: GenerateFields.bodyFrom.optional(),
+  bodyBindings: GenerateFields.bodyBindings.optional(),
+  onMissing: GenerateFields.onMissing.optional(),
+});
+
+const SafetyProfileSchema = z.strictObject({
+  allowWriteMethods: z.boolean().optional(),
+  redact: z.array(z.string()).optional(),
+});
+
+const FixturesProfileSchema = z.strictObject({
+  onEmpty: z.enum(['error', 'skip']).optional(),
+  requireLimit: z.boolean().optional(),
+  cache: z.boolean().optional(),
+});
+
+const ContractsProfileSchema = z.strictObject({
+  source: ContractSourceListSchema.optional(),
+  root: z.string().optional(),
+  include: z.array(z.string()).optional(),
+  exclude: z.array(z.string()).optional(),
+});
+
+export type GenerateConfig = z.infer<typeof GenerateSchema>;
+
 // Reserved for later features. These keys remain accepted but ignored.
 const Reserved = z.record(z.string(), z.unknown()).optional();
 
@@ -194,12 +293,13 @@ const Reserved = z.record(z.string(), z.unknown()).optional();
  */
 export const ProfileSchema = z.strictObject({
   org: OrgSchema.partial().optional(),
-  contracts: ContractsSchema.partial().optional(),
+  contracts: ContractsProfileSchema.optional(),
+  generate: GenerateProfileSchema.optional(),
   run: RunSchema.partial().optional(),
   validation: ValidationSchema.partial().optional(),
   thresholds: ThresholdsBase.partial().optional(),
-  fixtures: FixturesSchema.partial().optional(),
-  safety: SafetySchema.partial().optional(),
+  fixtures: FixturesProfileSchema.optional(),
+  safety: SafetyProfileSchema.optional(),
   output: OutputSchema.partial().optional(),
   metrics: MetricsProfileSchema.optional(),
   failOn: FailOnSchema.optional(),
@@ -228,17 +328,59 @@ export const ConfigSchemaBase = z.strictObject({
   profiles: z.record(z.string(), ProfileSchema).default({}),
 
   metrics: MetricsSchema.prefault({}),
-  generate: Reserved,
+  generate: GenerateSchema.prefault({}),
   diff: Reserved,
   explain: Reserved,
 });
 
 // Ensures that when using sf-cli authentication or a target-org session,
-    // the target organization ID is required both at the root config level
-    // and within every profile's merged metrics configuration.
+// the target organization ID is required both at the root config level
+// and within every profile's merged metrics configuration.
+interface GenerateCheckInput {
+  contracts: { source: readonly string[] };
+  generate: GenerateConfig;
+  safety: { allowWriteMethods: boolean };
+  fixtures: { requireLimit: boolean };
+}
+
+/** Cross-field checks for `generate`, run on the root config and on every merged profile. */
+function checkGenerate(
+  input: GenerateCheckInput,
+  base: (string | number)[],
+  context: z.RefinementCtx
+): void {
+  const { generate } = input;
+  if (input.contracts.source.includes('generate') && generate.spec === undefined)
+    context.addIssue({
+      code: 'custom',
+      path: [...base, 'generate', 'spec'],
+      message: 'generate.spec is required when contracts.source includes "generate"',
+    });
+  const writes = generate.methods.filter((method) =>
+    (WRITE_METHODS as readonly string[]).includes(method)
+  );
+  if (writes.length > 0 && !input.safety.allowWriteMethods)
+    context.addIssue({
+      code: 'custom',
+      path: [...base, 'generate', 'methods'],
+      message: `generate.methods includes ${writes.join(', ')}, which requires safety.allowWriteMethods: true`,
+    });
+  for (const [name, fixture] of Object.entries(generate.fixtureDefaults)) {
+    const problem = checkFixtureSoql(fixture.soql, input.fixtures.requireLimit);
+    if (problem)
+      context.addIssue({
+        code: 'custom',
+        path: [...base, 'generate', 'fixtureDefaults', name, 'soql'],
+        message: `generate.fixtureDefaults.${name}.soql ${problem}`,
+      });
+  }
+}
+
 export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
-// Root-level check: if the org uses sf-cli auth or the metrics session
-// is target-org, then targetOrg must be provided at the top level.
+  checkGenerate(config, [], context);
+
+  // Root-level check: if the org uses sf-cli auth or the metrics session
+  // is target-org, then targetOrg must be provided at the top level.
   if (
     (config.org.auth === 'sf-cli' || config.metrics.sfCli.session === 'target-org') &&
     config.metrics.sfCli.targetOrg === null
@@ -251,17 +393,42 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
     });
   }
 
-// Iterate over every defined profile to validate its merged metrics config.
+  // Iterate over every defined profile to validate its merged metrics config.
   for (const [name, profile] of Object.entries(config.profiles)) {
-// Deep-merge the base org/metrics with the profile's overrides so we
-// validate the effective (resolved) configuration for this profile.
+    const profileEffective = deepMerge(
+      {
+        contracts: config.contracts,
+        generate: config.generate,
+        safety: config.safety,
+        fixtures: config.fixtures,
+      },
+      {
+        contracts: profile.contracts ?? {},
+        generate: profile.generate ?? {},
+        safety: profile.safety ?? {},
+        fixtures: profile.fixtures ?? {},
+      }
+    );
+    const profileSources = ContractSourceListSchema.safeParse(profileEffective.contracts.source);
+    if (profileSources.success)
+      checkGenerate(
+        {
+          ...profileEffective,
+          contracts: { source: profileSources.data },
+        },
+        ['profiles', name],
+        context
+      );
+
+    // Deep-merge the base org/metrics with the profile's overrides so we
+    // validate the effective (resolved) configuration for this profile.
     const effective = deepMerge(
       { org: config.org, metrics: config.metrics },
       { org: profile.org ?? {}, metrics: profile.metrics ?? {} }
     );
 
-// Parse the merged metrics with Zod's MetricsSchema (which already validates
-// threshold ordering: warn <= fail). If invalid, add an issue and skip this profile.
+    // Parse the merged metrics with Zod's MetricsSchema (which already validates
+    // threshold ordering: warn <= fail). If invalid, add an issue and skip this profile.
     const metrics = MetricsSchema.safeParse(effective.metrics);
     if (!metrics.success) {
       context.addIssue({
@@ -272,8 +439,8 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
       continue;
     }
 
-// Per-profile check: after merging, if the effective org auth is sf-cli
-// or the session is target-org, then targetOrg must be provided in this profile's metrics.
+    // Per-profile check: after merging, if the effective org auth is sf-cli
+    // or the session is target-org, then targetOrg must be provided in this profile's metrics.
     if (
       (effective.org.auth === 'sf-cli' || metrics.data.sfCli.session === 'target-org') &&
       metrics.data.sfCli.targetOrg === null

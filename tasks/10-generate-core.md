@@ -8,14 +8,26 @@
 **Depends on:** Tasks 02, 09
 
 ## Read
+
 `src/spec/loader.ts`, `src/pipeline/steps/spec.ts` (`checkRoute`, how endpoint/servers paths are matched), `src/contract/schema.ts`, `src/config/schema.ts` (generate section), `tasks/NOTES.md`.
 
 ## Do
+
 Create `src/contracts/generate.ts`:
+
 ```ts
-export interface GenerateResult { contracts: ResolvedContract[]; untested: { operation: string; reason: string }[] }
-export function buildContractsFromSpec(spec: OpenAPI.Document, specPath: string, options: GenerateConfig, safety: { allowWriteMethods: boolean }): GenerateResult
+export interface GenerateResult {
+  contracts: ResolvedContract[];
+  untested: { operation: string; reason: string }[];
+}
+export function buildContractsFromSpec(
+  spec: OpenAPI.Document,
+  specPath: string,
+  options: GenerateConfig,
+  safety: { allowWriteMethods: boolean }
+): GenerateResult;
 ```
+
 - One contract per operation under `paths` that matches `methods`, `include`, `exclude`. Stable id: `generated:<operationId or METHOD path>`. `endpoint` is the full Apex REST path exactly as `checkRoute` expects it.
 - Path parameters bind to `fixtureDefaults.<name>` as `{name}` placeholders and add the fixture; a missing default follows `onMissing` (`skip` -> goes to `untested` with the reason; `error` -> throw a typed error listing every problem).
 - Write methods: only if listed in `methods` AND `safety.allowWriteMethods`; otherwise throw a clear error.
@@ -24,9 +36,11 @@ export function buildContractsFromSpec(spec: OpenAPI.Document, specPath: string,
 - Every produced contract must pass the zod contract schema (call it, don't trust yourself).
 
 ## Tests
+
 Examples map -> cases, schema fallback with formats, missing fixture skip/error, write gating, include/exclude globs, stable ids, contracts re-validate against the schema.
 
 ## Don't
+
 No file writing, no CLI wiring.
 
 **Suggested commit:** `feat(generate): build contracts from OpenAPI operations`

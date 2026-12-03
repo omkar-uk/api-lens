@@ -32,6 +32,7 @@ metrics:
 
 # --- Where contract files are found ---
 contracts:
+  source: files # Where contracts come from: files, generate or salesforce, or a list like [files, salesforce]; generate and salesforce are not implemented yet.
   # root: . # Directory the include/exclude globs are resolved from.
   include: ['src/**/*.contract.yaml'] # Glob patterns of contract files to run when no paths are given on the command line.
   # exclude: [] # Glob patterns to skip, for example ['**/draft/**'].
@@ -98,7 +99,20 @@ profiles:
   #   validation: { warningsAsErrors: true, circularRefs: error } # Treat warnings and circular refs as failures.
   #   failOn: [schema, status, threshold, warnings]
 
+# --- Contract generation from an OpenAPI spec (used when contracts.source includes "generate"; not implemented yet) ---
+# generate:
+#   spec: src/salesforce/contacts/contacts.v1.api.yaml # OpenAPI file or list of files to generate contracts from; required when source includes generate.
+#   outDir: contracts/generated # Directory generated contract files are written to.
+#   overwrite: false # true: replace existing generated files.
+#   methods: [GET] # HTTP methods to generate for; POST/PUT/DELETE also need safety.allowWriteMethods: true.
+#   include: ['/services/apexrest/**'] # Spec paths to include (globs).
+#   exclude: [] # Spec paths to skip (globs).
+#   fixtureDefaults: # SOQL fixtures by path-parameter / placeholder name; each needs a single SELECT (and LIMIT when fixtures.requireLimit is true).
+#     contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+#   bodyFrom: example # Request body source: "example" (spec examples), "schema" (built from required properties) or "none".
+#   bodyBindings: {} # Body property name -> fixture name, for example { id: contactId }.
+#   onMissing: skip # When a fixture or body value is missing: "skip" the operation or "error".
+
 # --- Reserved for later features: accepted but ignored today ---
-# generate: {}
 # diff: {}
 # explain: {}

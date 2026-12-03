@@ -27,7 +27,15 @@ body:
 table:
   columns: [name, firstName, lastName, email, phone, expectedStatus, tags]
   rows:
-    - [create contact, Rohan, Mehta, rohan.mehta.test1@example.com, '9876543210', 201, 'smoke,positive']
+    - [
+        create contact,
+        Rohan,
+        Mehta,
+        rohan.mehta.test1@example.com,
+        '9876543210',
+        201,
+        'smoke,positive',
+      ]
     - [duplicate contact, Arvind, Sharma, arvind@test.com, '9999999999', 400, negative]
     - [invalid email, Arvind, Sharma, not-an-email, '9999999999', 400, negative]
     - [missing last name, Arvind, '', missing.lastname@example.com, '9999999999', 400, negative]

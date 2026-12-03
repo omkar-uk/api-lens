@@ -85,6 +85,17 @@ export interface FixtureQueryExecution {
   completed: boolean;
 }
 
+/** An HTTP failure from Salesforce that keeps its status code (message unchanged). */
+export class SalesforceHttpError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = 'SalesforceHttpError';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // NoTestDataError
 // ---------------------------------------------------------------------------
@@ -150,8 +161,9 @@ export async function fetchFixtures(
 
       if (!response.ok) {
         const errorBody = await response.text();
-        throw new Error(
-          `SOQL query failed for fixture '${varName}'. HTTP ${response.status}: ${redactSecrets(errorBody)}`
+        throw new SalesforceHttpError(
+          `SOQL query failed for fixture '${varName}'. HTTP ${response.status}: ${redactSecrets(errorBody)}`,
+          response.status
         );
       }
 

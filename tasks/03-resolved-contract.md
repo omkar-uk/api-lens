@@ -8,29 +8,35 @@
 **Depends on:** Task 02
 
 ## Read
+
 `src/pipeline/steps/contract.ts` (`loadContract`, `parseContract`), `src/commands/validate.ts` (pipeline definition + `ValidateInit`), `src/pipeline/runner.ts` (how steps declare inputs/outputs), `src/config/types.ts` (`ValidationPhase`), `src/validation/events.ts` (`PIPELINE_PHASES`).
 
 ## Do
+
 1. Create `src/contracts/types.ts`:
+
 ```ts
 export interface ResolvedContract {
-  id: string;                         // file path, or `<file> > <case name>` once cases exist
+  id: string; // file path, or `<file> > <case name>` once cases exist
   caseName?: string;
   origin: { kind: 'files' | 'generate' | 'salesforce'; detail: string; recordId?: string };
-  contract: Contract;                 // already parsed by the same zod schema
-  specPath: string;                   // absolute path resolved the same way the file flow does it
+  contract: Contract; // already parsed by the same zod schema
+  specPath: string; // absolute path resolved the same way the file flow does it
   tags: string[];
   skipped?: string | true;
   warnings: string[];
 }
 ```
+
 2. Add a `provideContract` step: if the run input has a `resolved: ResolvedContract`, put its `contract`/`specPath` into the pipeline context; otherwise behave exactly like `loadContract` + `parseContract` do today (call them, do not copy their logic). Keep the visible phase names unchanged, so presenters, TUI progress list and JUnit do not change.
 3. Extend `ValidateInit` with the optional `resolved`. `validateCommand(contractFile, options)` keeps its signature and behaviour.
 
 ## Acceptance
+
 All existing tests pass and the existing demo commands (`--json`, plain, TUI, junit, markdown, multi-contract) produce byte-identical output for contract files. If you have no regression harness, add a Vitest test that runs `validateCommand` through a fake Salesforce client for a file contract and snapshot-compares presenter events before/after.
 
 ## Don't
+
 Do not expand cases or add sources yet.
 
 **Suggested commit:** `refactor(pipeline): ResolvedContract and provideContract step`

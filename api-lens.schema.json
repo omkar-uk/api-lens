@@ -36,6 +36,20 @@
       "default": {},
       "type": "object",
       "properties": {
+        "source": {
+          "default": "files",
+          "anyOf": [
+            { "type": "string", "enum": ["files", "generate", "salesforce"] },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["files", "generate", "salesforce"]
+              }
+            }
+          ]
+        },
         "root": { "default": ".", "type": "string" },
         "include": {
           "default": ["**/*.contract.yaml"],
@@ -190,7 +204,6 @@
       }
     },
     "profiles": {
-      "default": {},
       "type": "object",
       "propertyNames": { "type": "string" },
       "additionalProperties": {
@@ -227,17 +240,82 @@
           "contracts": {
             "type": "object",
             "properties": {
-              "root": { "default": ".", "type": "string" },
-              "include": {
-                "default": ["**/*.contract.yaml"],
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["files", "generate", "salesforce"]
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["files", "generate", "salesforce"]
+                    }
+                  }
+                ]
+              },
+              "root": { "type": "string" },
+              "include": { "type": "array", "items": { "type": "string" } },
+              "exclude": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          },
+          "generate": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ]
+              },
+              "outDir": { "type": "string", "minLength": 1 },
+              "overwrite": { "type": "boolean" },
+              "methods": {
+                "minItems": 1,
                 "type": "array",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string",
+                  "enum": ["GET", "POST", "PUT", "DELETE"]
+                }
+              },
+              "include": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
               },
               "exclude": {
-                "default": [],
                 "type": "array",
-                "items": { "type": "string" }
-              }
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "fixtureDefaults": {
+                "type": "object",
+                "propertyNames": { "type": "string" },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "soql": { "type": "string", "minLength": 1 },
+                    "field": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["soql", "field"],
+                  "additionalProperties": false
+                }
+              },
+              "bodyFrom": {
+                "type": "string",
+                "enum": ["example", "schema", "none"]
+              },
+              "bodyBindings": {
+                "type": "object",
+                "propertyNames": { "type": "string" },
+                "additionalProperties": { "type": "string", "minLength": 1 }
+              },
+              "onMissing": { "type": "string", "enum": ["skip", "error"] }
             },
             "additionalProperties": false
           },
@@ -325,25 +403,17 @@
           "fixtures": {
             "type": "object",
             "properties": {
-              "onEmpty": {
-                "default": "error",
-                "type": "string",
-                "enum": ["error", "skip"]
-              },
-              "requireLimit": { "default": true, "type": "boolean" },
-              "cache": { "default": true, "type": "boolean" }
+              "onEmpty": { "type": "string", "enum": ["error", "skip"] },
+              "requireLimit": { "type": "boolean" },
+              "cache": { "type": "boolean" }
             },
             "additionalProperties": false
           },
           "safety": {
             "type": "object",
             "properties": {
-              "allowWriteMethods": { "default": false, "type": "boolean" },
-              "redact": {
-                "default": [],
-                "type": "array",
-                "items": { "type": "string" }
-              }
+              "allowWriteMethods": { "type": "boolean" },
+              "redact": { "type": "array", "items": { "type": "string" } }
             },
             "additionalProperties": false
           },
@@ -584,9 +654,76 @@
       "additionalProperties": false
     },
     "generate": {
+      "default": {},
       "type": "object",
-      "propertyNames": { "type": "string" },
-      "additionalProperties": {}
+      "properties": {
+        "spec": {
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          ]
+        },
+        "outDir": {
+          "default": "contracts/generated",
+          "type": "string",
+          "minLength": 1
+        },
+        "overwrite": { "default": false, "type": "boolean" },
+        "methods": {
+          "default": ["GET"],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["GET", "POST", "PUT", "DELETE"]
+          }
+        },
+        "include": {
+          "default": ["/services/apexrest/**"],
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "exclude": {
+          "default": [],
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "fixtureDefaults": {
+          "default": {},
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "soql": { "type": "string", "minLength": 1 },
+              "field": { "type": "string", "minLength": 1 }
+            },
+            "required": ["soql", "field"],
+            "additionalProperties": false
+          }
+        },
+        "bodyFrom": {
+          "default": "example",
+          "type": "string",
+          "enum": ["example", "schema", "none"]
+        },
+        "bodyBindings": {
+          "default": {},
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "onMissing": {
+          "default": "skip",
+          "type": "string",
+          "enum": ["skip", "error"]
+        }
+      },
+      "additionalProperties": false
     },
     "diff": {
       "type": "object",

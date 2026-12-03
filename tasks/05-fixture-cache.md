@@ -8,10 +8,13 @@
 **Depends on:** Task 04
 
 ## Read
+
 `src/salesforce/client.ts` (`fetchFixtures`), `src/pipeline/steps/salesforce.ts` (`fetchSoqlFixtures`), `src/cli.ts` (run-level state).
 
 ## Do
+
 With many cases per endpoint, the same fixture SOQL would run once per case. Add a run-scoped cache keyed by `(instanceUrl, apiVersion, soql, field)` inside the fetch step:
+
 - Share one `Map<string, Promise<string>>` per CLI run (create it in the CLI, pass through the pipeline init), so concurrent cases await the same promise instead of issuing duplicates.
 - Cache only successful values; failures are not cached.
 - Disabled by a new config key `fixtures.cache: true|false` (default true; add to the zod schema, JSON schema via `npm run schema`, `config.yaml` comment).
@@ -19,6 +22,7 @@ With many cases per endpoint, the same fixture SOQL would run once per case. Add
 - `requireLimit`, empty-result behaviour (`onEmpty`) and error messages must be identical.
 
 ## Tests
+
 Two cases with the same SOQL = 1 query call; different SOQL = 2; failure not cached; `fixtures.cache: false` = no sharing.
 
 **Suggested commit:** `perf(fixtures): per-run fixture query cache`
