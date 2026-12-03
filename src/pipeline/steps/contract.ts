@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { loadYaml } from '../../config/yaml-loader.js';
 import { ContractSchema, type Contract } from '../../contract/schema.js';
-import type { ResolvedContract } from '../../contracts/types.js';
+import type { ResolvedContract } from '../../contract/types.js';
 import type { ContractLoadedEvent } from '../events.js';
 import { messageOf } from '../errors.js';
 import type { Step } from '../runner.js';

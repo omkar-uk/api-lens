@@ -3,7 +3,7 @@ import { loadYaml } from './yaml-loader.js';
 import { z } from 'zod';
 import { ConfigSchema, ConfigSchemaBase, type Config } from './schema.js';
 
-export type ResolvedConfig = Omit<Config, 'profiles' | 'generate' | 'diff' | 'explain'> & {
+export type ResolvedConfig = Omit<Config, 'profiles' | 'diff' | 'explain'> & {
   configPath?: string;
   activeProfile?: string;
   provenance: Record<string, string>;
@@ -14,6 +14,7 @@ export type RuntimeConfig = Pick<
   | 'schemaVersion'
   | 'org'
   | 'contracts'
+  | 'generate'
   | 'run'
   | 'validation'
   | 'thresholds'
@@ -72,6 +73,7 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     inspect: ['output', 'inspect'],
     metrics: ['metrics', 'enabled'],
     soqlDetails: ['metrics', 'soqlDetails'],
+    source: ['contracts', 'source'],
   };
   for (const [name, value] of Object.entries(input.flags)) {
     const destination = mapping[name];
@@ -101,9 +103,8 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
         mark(child, prefix, base ? `${base}.${key}` : key);
     } else provenance[base] = prefix;
   };
-  const { profiles: droppedProfiles, generate, diff, explain, ...configValues } = validated;
+  const { profiles: droppedProfiles, diff, explain, ...configValues } = validated;
   void droppedProfiles;
-  void generate;
   void diff;
   void explain;
   mark(configValues, 'default');
@@ -128,6 +129,7 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     'metrics.enabled': 'API_LENS_METRICS',
     'metrics.soqlDetails': 'API_LENS_SOQL_DETAILS',
     'metrics.sfCli.targetOrg': 'SF_TARGET_ORG',
+    'contracts.source': 'API_LENS_CONTRACT_SOURCE',
   };
   for (const [leaf, variable] of Object.entries(envSources)) {
     if (leafValue(input.env, leaf) !== undefined) provenance[leaf] = `env:${variable}`;
@@ -142,11 +144,12 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     'output.inspect': '--inspect',
     'metrics.enabled': '--metrics',
     'metrics.soqlDetails': '--soql-details',
+    'contracts.source': '--source',
   };
   for (const [leaf, flag] of Object.entries(flagSources)) {
     if (leafValue(flags, leaf) !== undefined)
       provenance[leaf] =
-        leaf === 'metrics.enabled'
+        leaf === 'metrics.enabled' || leaf === 'contracts.source'
           ? 'cli-flag'
           : `flag:${leaf === 'output.format' && input.flags['json'] === true ? '--json' : flag}`;
   }

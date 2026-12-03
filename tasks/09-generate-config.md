@@ -8,27 +8,32 @@
 **Depends on:** Task 07
 
 ## Read
+
 `src/config/schema.ts`, `src/config/resolve.ts`, `config.yaml`, `tasks/NOTES.md`.
 
 ## Do (config only)
+
 Add the `generate` section (strict, `.prefault`, profile-overridable):
+
 ```yaml
 generate:
-  spec: src/salesforce/contacts/contacts.v1.api.yaml   # string | string[]
+  spec: src/salesforce/contacts/contacts.v1.api.yaml # string | string[]
   outDir: contracts/generated
   overwrite: false
-  methods: [GET]            # POST/PUT/DELETE also require safety.allowWriteMethods: true
+  methods: [GET] # POST/PUT/DELETE also require safety.allowWriteMethods: true
   include: ['/services/apexrest/**']
   exclude: []
-  fixtureDefaults:          # by placeholder / path-parameter name
-    contactId: { soql: "SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1", field: Id }
-  bodyFrom: example         # example | schema | none
-  bodyBindings: {}          # property name -> fixture name, e.g. id: contactId
-  onMissing: skip           # skip | error
+  fixtureDefaults: # by placeholder / path-parameter name
+    contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+  bodyFrom: example # example | schema | none
+  bodyBindings: {} # property name -> fixture name, e.g. id: contactId
+  onMissing: skip # skip | error
 ```
+
 Root `superRefine`: `contracts.source` containing `generate` requires `generate.spec`; `methods` containing a write method while `safety.allowWriteMethods` is false is a config error with a clear message. `fixtureDefaults.*.soql` must satisfy the existing single-SELECT / `requireLimit` rules (reuse the existing validator). Update `config.yaml`, README, JSON schema, `config show`.
 
 ## Tests
+
 Schema cases, the write-method cross check, the `requireLimit` rule on defaults.
 
 **Suggested commit:** `feat(config): generate section`

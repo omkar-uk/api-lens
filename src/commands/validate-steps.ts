@@ -17,6 +17,7 @@ import type { RuntimeConfig } from '../config/resolve.js';
 import type { EndpointMetrics, SoqlExecution, ValidationError } from '../report/index.js';
 import type { MetricsCollector, MetricsContext } from '../sfcli/metrics.js';
 import type { SessionPlan } from '../sfcli/session.js';
+import type { SessionHolder } from '../contract/session.js';
 import { hasRequestBodySchema, validateRequestBody } from '../validator/schema.js';
 import { redactFields, redactValidationActual } from '../report/sanitize.js';
 
@@ -289,12 +290,13 @@ export const callEndpoint: Step<
   'request',
   RequestCompleteEvent,
   {
-    contract: Pick<Contract, 'method'>;
+    contract: Pick<Contract, 'method' | 'expectedStatus' | 'validation'>;
     filledEndpoint: string;
     resolvedBody: Record<string, unknown> | undefined;
     accessToken: string;
     instanceUrl: string;
     config: RuntimeConfig;
+    sessionHolder?: SessionHolder;
   },
   {
     statusCode: number;
@@ -309,23 +311,43 @@ export const callEndpoint: Step<
     'Waiting for response...',
   ],
   run: async (
-    { contract, filledEndpoint, resolvedBody, accessToken, instanceUrl, config },
+    { contract, filledEndpoint, resolvedBody, accessToken, instanceUrl, config, sessionHolder },
     tools
   ) => {
-    const result = await callApexRest(
-      {
-        instanceUrl,
-        endpoint: filledEndpoint,
-        method: contract.method,
-        accessToken,
-        timeoutMs: config.org.timeoutMs,
-        retries: config.run.retries,
-        ...(resolvedBody !== undefined ? { body: resolvedBody } : {}),
-      },
-      (attempt) => {
-        if (config.output.verbose) tools.note(`Retrying GET request (attempt ${attempt})`);
-      }
-    );
+    const send = (token: string, url: string): ReturnType<typeof callApexRest> =>
+      callApexRest(
+        {
+          instanceUrl: url,
+          endpoint: filledEndpoint,
+          method: contract.method,
+          accessToken: token,
+          timeoutMs: config.org.timeoutMs,
+          retries: config.run.retries,
+          ...(resolvedBody !== undefined ? { body: resolvedBody } : {}),
+        },
+        (attempt) => {
+          if (config.output.verbose) tools.note(`Retrying GET request (attempt ${attempt})`);
+        }
+      );
+    // Another work item may already have refreshed the shared session.
+    const latest = sessionHolder?.current();
+    const token = latest?.accessToken ?? accessToken;
+    let result = await send(token, latest?.instanceUrl ?? instanceUrl);
+    // Salesforce rejects an expired session before running anything, so one
+    // shared refresh and one retry is safe. Skip it when the contract expects 401.
+    if (
+      result.statusCode === 401 &&
+      sessionHolder &&
+      !expectsStatus(
+        contract.validation?.expectedStatus ??
+          contract.expectedStatus ??
+          config.validation.expectedStatus,
+        401
+      )
+    ) {
+      const fresh = await sessionHolder.refresh(token);
+      result = await send(fresh.accessToken, fresh.instanceUrl);
+    }
     tools.emit({
       type: 'request:complete',
       statusCode: result.statusCode,
@@ -647,4 +669,9 @@ export function checkResponseTime(
       actual: `${responseTimeMs.toFixed(2)} ms`,
     };
   return undefined;
+}
+
+function expectsStatus(expected: Contract['expectedStatus'] | undefined, status: number): boolean {
+  if (expected === undefined || expected === '2xx') return false;
+  return Array.isArray(expected) ? expected.includes(status) : expected === status;
 }

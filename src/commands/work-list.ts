@@ -15,7 +15,7 @@ import { loadYaml } from '../config/yaml-loader.js';
 import { ContractSchema, type Contract } from '../contract/schema.js';
 import { loadContractTableFile } from '../contract/csv.js';
 import { expandContract } from '../contract/expand.js';
-import type { ResolvedContract } from '../contracts/types.js';
+import type { ResolvedContract } from '../contract/types.js';
 
 export interface ContractWorkItem {
   /** Display id: the file path, or `<file> > <case name>`. */

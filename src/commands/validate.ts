@@ -4,7 +4,7 @@ import { runWithPresenter } from '../pipeline/lifecycle.js';
 import { createSafeReporter } from '../pipeline/reporter.js';
 import { Pipeline } from '../pipeline/runner.js';
 import { parseContract, provideContract } from '../pipeline/steps/contract.js';
-import type { ResolvedContract } from '../contracts/types.js';
+import type { ResolvedContract } from '../contract/types.js';
 import { authenticate, fetchSoqlFixtures } from '../pipeline/steps/salesforce.js';
 import { checkRoute, loadSpec } from '../pipeline/steps/spec.js';
 import type { ValidationReport } from '../report/index.js';
@@ -30,6 +30,7 @@ import {
   type SessionPlan,
   type SfPreflight,
 } from '../sfcli/session.js';
+import type { SessionHolder } from '../contract/session.js';
 import { SfMetricsCollector, type MetricsCollector } from '../sfcli/metrics.js';
 
 // ---------------------------------------------------------------------------
@@ -58,6 +59,11 @@ export interface ValidateOptions {
   failure?: { message: string; phase?: ValidationPhase | null };
   /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
   fixtureCache?: Map<string, Promise<string>>;
+  /**
+   * Run-scoped Salesforce API session. When present, the login happens once for
+   * all work items; when absent every call logs in on its own, as before.
+   */
+  sessionHolder?: SessionHolder;
 }
 
 // ---------------------------------------------------------------------------
@@ -79,6 +85,7 @@ interface ValidateInit {
   resolved?: ResolvedContract;
   /** Run-scoped SOQL fixture cache keyed by (instanceUrl, apiVersion, soql, field). */
   fixtureCache?: Map<string, Promise<string>>;
+  sessionHolder?: SessionHolder;
 }
 
 const validatePipeline = Pipeline.create<ValidationPhase, ValidationEvent, ValidateInit>()
@@ -151,8 +158,13 @@ async function executeValidation(
     };
   }
   const sfRunner = options.sfRunner ?? createSfRunner(config.metrics.sfCli.command);
-  const preflight = options.sfPreflight ?? (await assertSfCliUsable(config, sfRunner));
-  const sessionPlan = await resolveSessionPlan(config, sfRunner, preflight);
+  const sessionPlan =
+    options.sessionHolder?.sessionPlan ??
+    (await resolveSessionPlan(
+      config,
+      sfRunner,
+      options.sfPreflight ?? (await assertSfCliUsable(config, sfRunner))
+    ));
   const metricsRuntime: MetricsRuntime = {
     collector: options.metricsCollector ?? new SfMetricsCollector(sfRunner, config),
   };
@@ -167,6 +179,7 @@ async function executeValidation(
         metricsRuntime,
         ...(options.resolved !== undefined ? { resolved: options.resolved } : {}),
         ...(options.fixtureCache !== undefined ? { fixtureCache: options.fixtureCache } : {}),
+        ...(options.sessionHolder !== undefined ? { sessionHolder: options.sessionHolder } : {}),
       },
       reporter
     );

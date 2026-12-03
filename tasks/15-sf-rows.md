@@ -8,10 +8,13 @@
 **Depends on:** Tasks 03, 08, 14
 
 ## Read
+
 `src/salesforce/client.ts` (REST query helpers, timeouts, retries), `src/contracts/{types,session,sf-query}.ts`, `src/contract/schema.ts`, `src/contract/expand.ts`, `tasks/NOTES.md`.
 
 ## Do
+
 Create `src/contracts/salesforce-source.ts`:
+
 - Fetch with the shared session (Task 08) over the REST query endpoint; follow `nextRecordsUrl` up to `limit`; if more rows exist than `limit`, fail with a clear truncation error. Use the existing timeout/network-retry behaviour.
 - Row -> `Contract`: read columns via the `fields` mapping (nested `Relationship.Field` paths supported). `body` and `fixtures` are JSON text: parse with a 256 KB cap, reject duplicate keys and `__proto__`/`constructor`/`prototype` keys. `method` case-insensitive; `expectedStatus` number; `tags` comma separated; rows with `active = false` are dropped (if `active` is not mapped, all rows count); missing `spec` falls back to `generate.spec` or the single configured spec, else error.
 - `endpoint` must start with `/services/apexrest/`.
@@ -20,9 +23,11 @@ Create `src/contracts/salesforce-source.ts`:
 - Sanitise every org-provided string with `safeDiagnostic` before printing and apply `safety.redact` to bodies in notes/reports.
 
 ## Tests
+
 Fake client: pagination, truncation, invalid JSON, oversized value, duplicate keys, each `onInvalidRow` mode, `onEmpty`, nested field paths, schema reuse (a row that a file contract would reject is rejected with the same message).
 
 ## Don't
+
 No CLI wiring yet.
 
 **Suggested commit:** `feat(sf-source): fetch and map Salesforce test-case rows`
