@@ -47,7 +47,7 @@ interface AuthOptions {
 const AuthCredentialsSchema = z.object({
   accessToken: z.string(), // Bearer token for API calls
   instanceUrl: z.string(), // Base URL like https://myorg--test.my.salesforce.com
-  tokenType: z.string(), // Usually "Bearer"
+  tokenType: z.string().default('Bearer'), // Usually "Bearer"; token responses may omit it
   expiresIn: z.number().default(3600), // Seconds until token expires (typically 3600)
 });
 
