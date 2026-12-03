@@ -74,6 +74,9 @@ export async function resolveConfigLayers(input: Input): Promise<ResolvedConfig>
     metrics: ['metrics', 'enabled'],
     soqlDetails: ['metrics', 'soqlDetails'],
     source: ['contracts', 'source'],
+    spec: ['generate', 'spec'],
+    out: ['generate', 'outDir'],
+    overwrite: ['generate', 'overwrite'],
   };
   for (const [name, value] of Object.entries(input.flags)) {
     const destination = mapping[name];

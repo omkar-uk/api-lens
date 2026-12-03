@@ -47,3 +47,10 @@
 - Made `table.columns` optional in `src/contract/schema.ts` when `table.file` is set (requiring `columns` for inline `rows`, rejecting `rows` + `file` together, and updating schema comments); guarded `table.columns` in `src/contract/expand.ts`.
 - Wired `loadContractTableFile` into `buildContractWorkItems` in `src/commands/work-list.ts` before `expandContract`, keeping `expandContract` pure.
 - Added the `Table-driven tests` section (YAML and CSV examples) to `README.md` and 20 tests in `test/csv-table.test.ts`; `npm run typecheck`, `npm run lint`, and `npm test` (326 tests across 31 files) pass.
+
+## Task 11: generate-command
+
+- Added `src/contract/writer.ts` (stable-key YAML serialisation, sanitised `<id>.contract.yaml` names, realpath-based containment, overwrite rules, symlink refusal, dry-run).
+- Added `src/commands/generate.ts` and registered `api-lens generate --spec/--out/--overwrite/--dry-run` in `src/cli.ts`; config flags `spec`/`out`/`overwrite` now layer through `src/config/resolve.ts`.
+- Added `test/contract-writer.test.ts` and `test/generate-command.test.ts`, plus the README "Generating contracts" section; full suite (382 tests) passes.
+- Deviation: writer lives at `src/contract/writer.ts` because the repo has no `src/contracts/` directory; `--dry-run` prints status `would-create` and creates no output directory.

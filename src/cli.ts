@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { validateCommand, type ValidateOptions } from './commands/validate.js';
+import { runGenerateCommand } from './commands/generate.js';
 import { ExitCode } from './constants.js';
 import { resolveUiMode } from './tui/terminal.js';
 import { TuiPresenter } from './tui/index.js';
@@ -105,6 +106,7 @@ Examples:
   $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml
   $ api-lens validate src/salesforce/contacts/contacts.v1.get.contract.yaml --verbose
   $ api-lens validate src/salesforce/contacts/contacts.v1.contract.yaml --json
+  $ api-lens generate --spec src/salesforce/contacts/contacts.v1.api.yaml --out contracts/generated
 
 Exit codes:
   0  All contract checks passed
@@ -389,6 +391,43 @@ Exit codes:
       console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = ExitCode.TOOL_ERROR;
     }
+  });
+
+program
+  .command('generate')
+  .description('Generate contract files from an OpenAPI specification.')
+  .option('--spec <path>', 'OpenAPI specification file (repeatable)', collect, [])
+  .option('--out <dir>', 'Output directory for generated contract files')
+  .option('--overwrite', 'Replace existing generated contract files')
+  .option('--dry-run', 'Print what would be written without creating files')
+  .option('--config <path>', 'Configuration file')
+  .option('--profile <name>', 'Configuration profile')
+  .addHelpText(
+    'after',
+    `
+Examples:
+  $ api-lens generate --spec src/salesforce/contacts/contacts.v1.api.yaml
+  $ api-lens generate --spec spec.yaml --out contracts/generated --overwrite
+  $ api-lens generate --dry-run
+
+Exit codes:
+  0  Contracts generated (or planned, with --dry-run)
+  2  Tool error (invalid configuration, OpenAPI specification, or output path)`
+  )
+  .action(async (options, command) => {
+    const specs = Array.isArray(options.spec) ? (options.spec as string[]) : [];
+    process.exitCode = await runGenerateCommand({
+      cwd: process.cwd(),
+      ...(specs.length > 0 ? { spec: specs } : {}),
+      ...(typeof options.out === 'string' ? { out: options.out } : {}),
+      ...(command.getOptionValueSource('overwrite') === 'cli'
+        ? { overwrite: options.overwrite === true }
+        : {}),
+      ...(options.dryRun === true ? { dryRun: true } : {}),
+      ...(typeof options.config === 'string' ? { config: options.config } : {}),
+      ...(typeof options.profile === 'string' ? { profile: options.profile } : {}),
+      env: process.env,
+    });
   });
 
 function collect(value: string, previous: string[]): string[] {
