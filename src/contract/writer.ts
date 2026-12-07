@@ -89,17 +89,21 @@ export async function writeContracts(
 ): Promise<WriteResult[]> {
   const root = resolve(outDir);
   const results: WriteResult[] = [];
+  // Reject colliding ids before writing anything, so a failure never leaves a
+  // partly written output directory.
   const claimed = new Map<string, string>();
-
-  for (const { id, contract } of contracts) {
+  for (const { id } of contracts) {
     const fileName = contractFileName(id);
     const owner = claimed.get(fileName);
-    if (owner !== undefined) {
+    if (owner !== undefined)
       throw new ContractWriterError(
         `Contract ids "${owner}" and "${id}" map to the same output file "${fileName}"`
       );
-    }
     claimed.set(fileName, id);
+  }
+
+  for (const { id, contract } of contracts) {
+    const fileName = contractFileName(id);
 
     const path = await safeOutputPath(root, fileName);
     const existing = await lstatOrUndefined(path);

@@ -40,7 +40,7 @@ describe('contracts.source', () => {
 
   it('applies file < profile < env < flag', async () => {
     const yaml =
-      'schemaVersion: 1\ngenerate: { spec: a.yaml }\ncontracts: { source: files }\n' +
+      'schemaVersion: 1\ngenerate: { specs: a.yaml }\ncontracts: { source: files }\n' +
       'profiles: { p: { contracts: { source: salesforce } } }\n';
     const file = await resolveWith(yaml);
     expect(file.contracts.source).toEqual(['files']);
@@ -99,11 +99,13 @@ describe('generate section', () => {
     });
   });
 
-  it('requires generate.spec when the source includes generate', () => {
-    expect(messages(parse({ contracts: { source: 'generate' } })).join()).toMatch(/generate\.spec/);
-    expect(parse({ contracts: { source: 'generate' }, generate: { spec: 'a.yaml' } }).success).toBe(
-      true
+  it('requires generate.specs when the source includes generate', () => {
+    expect(messages(parse({ contracts: { source: 'generate' } })).join()).toMatch(
+      /generate\.specs/
     );
+    expect(
+      parse({ contracts: { source: 'generate' }, generate: { specs: ['specs/'] } }).success
+    ).toBe(true);
   });
 
   it('rejects write methods unless safety.allowWriteMethods is true', () => {
@@ -134,7 +136,7 @@ describe('generate section', () => {
     const result = parse({
       profiles: { p: { contracts: { source: 'generate' } } },
     });
-    expect(messages(result).join()).toMatch(/generate\.spec/);
+    expect(messages(result).join()).toMatch(/generate\.specs/);
   });
 
   it('rejects unknown keys', () => {

@@ -15,7 +15,12 @@ function xml(value: string): string {
 
 function metricsProperties(outcome: Extract<RunOutcome, { kind: 'report' }>): string {
   const metrics = outcome.report.metrics;
-  if (!metrics && !outcome.report.soqlExecutions?.length) return '';
+  const origin: Array<[string, string | undefined]> = [
+    ['source', outcome.report.source],
+    ['origin', outcome.report.origin],
+  ];
+  if (!metrics && !outcome.report.soqlExecutions?.length && outcome.report.origin === undefined)
+    return '';
   const values: Array<[string, string | undefined]> = metrics
     ? [
         ['metrics.status', metrics.status],
@@ -40,6 +45,7 @@ function metricsProperties(outcome: Extract<RunOutcome, { kind: 'report' }>): st
         ['metrics.logId', metrics.logId],
       ]
     : [];
+  values.unshift(...origin);
   outcome.report.soqlExecutions?.forEach((execution, index) => {
     const prefix = `soqlExecutions.${index + 1}`;
     values.push(

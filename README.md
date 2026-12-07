@@ -399,15 +399,29 @@ Credential variables `SF_CONSUMER_KEY`, `SF_USERNAME`, and `SF_PRIVATE_KEY` rema
 
 Config fields and defaults are defined by [`config.yaml`](./config.yaml) and [`api-lens.schema.json`](./api-lens.schema.json). Use `npm run schema` to regenerate the JSON Schema. `org.allowProduction` defaults to false and blocks production orgs. Write methods and extra response fields are disabled by default. Fixture queries must include `LIMIT` by default.
 
-The `org` section controls `loginUrl`, `auth` (`jwt` or `sf-cli`), `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `source`, `root`, `include`, and `exclude`; `generate` configures contract generation from an OpenAPI spec; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`, `markdown`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and response-time thresholds. Metrics are configured globally or in profiles, never per contract.
+The `org` section controls `loginUrl`, `auth` (`jwt` or `sf-cli`), `apiVersion`, `timeoutMs`, and `allowProduction`. `contracts` controls `source`, `root`, `include`, and `exclude`; `generate` configures contract generation from OpenAPI specs; `testCases` configures Salesforce-hosted test cases; `run` controls `failFast`, `concurrency`, `retries`, and `repeat`. `validation` controls expected status, extra fields, request-body checking, circular `$ref` handling, and warning promotion. `thresholds.responseTimeMs` accepts `warn` and `fail`. `fixtures` controls `onEmpty` and `requireLimit`; `safety` controls write methods and field redaction. `output` controls `format` (`auto`, `table`, `json`, `junit`, `markdown`), UI, animation, color, ASCII, inspection, verbosity, and `reportFile`. Profiles may override sections; contract files may override expected status, response validation, and response-time thresholds. Metrics are configured globally or in profiles, never per contract.
 
-CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--metrics`, `--no-metrics`, `--soql-details`, `--source`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured. JUnit reports are written as XML, Markdown reports as Markdown, and other report files as JSON. Set `output.markdownReportFile` to choose the Markdown export path and filename. When Markdown is selected without `markdownReportFile`, a unique filename such as `reports/api-lens-report_2026-11-30_12-30-45-123_v0.1.0_1234.md` is generated.
+CLI overrides include `--format`, `--json`, `--verbose`, `--no-ui`, `--no-animation`, `--no-color`, `--ascii`, `--inspect`, `--metrics`, `--no-metrics`, `--soql-details`, `--source`, `--config`, and `--profile`. `generate` takes `--spec`, `--out`, `--overwrite`, `--dry-run`, `--config`, and `--profile`. Explicit contract paths take precedence over discovery patterns. JSON/JUnit is emitted on stdout unless `reportFile` is configured. JUnit reports are written as XML, Markdown reports as Markdown, and other report files as JSON. Set `output.markdownReportFile` to choose the Markdown export path and filename. When Markdown is selected without `markdownReportFile`, a unique filename such as `reports/api-lens-report_2026-11-30_12-30-45-123_v0.1.0_1234.md` is generated.
 
 ### Contract sources
 
-`contracts.source` selects where contracts come from: `files` (default), `generate` or `salesforce`, or a list such as `[files, salesforce]`. It is always normalised to a list. Override it with `--source <name>` (repeatable or comma separated) or `API_LENS_CONTRACT_SOURCE`; `config show` reports a flag as `cli-flag` provenance. Only `files` runs today: selecting `generate` or `salesforce` stops with a "not implemented yet" tool error (exit `2`).
+`contracts.source` selects where contracts come from: `files` (default), `generate` or `salesforce`, or a list such as `[files, salesforce]`. It is always normalised to a list. Override it with `--source <name>` (repeatable or comma separated) or `API_LENS_CONTRACT_SOURCE`; `config show` reports a flag as `cli-flag` provenance. `files` and `generate` run today; selecting `salesforce` stops with a "not implemented yet" tool error (exit `2`). With `generate`, `validate` builds contracts in memory from the OpenAPI specs in `generate.specs` and runs them next to any file contracts (explicit contract paths always run). Contract ids must be unique across sources; a duplicate is an error. Spec operations that could not get a contract (for example a path parameter with no `fixtureDefaults` entry) are listed as warnings with a `Coverage:` line, and with `--json` or a JSON `reportFile` the output becomes `{ "coverage": { "total", "tested", "untested": [{ "operation", "reason" }] }, "outcomes": [...] }`. Set `validation.failOnUntested: true` to exit `1` when any operation is untested.
 
-The `generate` section (`spec`, `outDir`, `overwrite`, `methods`, `include`, `exclude`, `fixtureDefaults`, `bodyFrom`, `bodyBindings`, `onMissing`) is validated now: `generate.spec` is required when `contracts.source` includes `generate`, write methods in `generate.methods` need `safety.allowWriteMethods: true`, and each `fixtureDefaults` query must be a single `SELECT` (with `LIMIT` while `fixtures.requireLimit` is true). A run logs in to Salesforce once and shares that session across all contracts and cases; an expired session (HTTP 401) is refreshed once and the call retried.
+The `generate` section (`specs`, `outDir`, `overwrite`, `methods`, `include`, `exclude`, `fixtureDefaults`, `bodyFrom`, `bodyBindings`, `onMissing`) is validated now: `generate.specs` is required when `contracts.source` includes `generate`; it takes OpenAPI files, directories (searched recursively; non-OpenAPI files such as contract files are skipped) or globs, so one run can cover every API in a folder, write methods in `generate.methods` need `safety.allowWriteMethods: true`, and each `fixtureDefaults` query must be a single `SELECT` (with `LIMIT` while `fixtures.requireLimit` is true). A run logs in to Salesforce once and shares that session across all contracts and cases; an expired session (HTTP 401) is refreshed once and the call retried.
+
+The `testCases` section describes where Salesforce-hosted test cases are read from (`provider`: `custom-metadata`, `custom-setting` or `soql`; `object`, `query`, `where`, `orderBy`, `limit`, the `fields` column map, `onInvalidRow`, `onEmpty`, `saveTo`). It is validated now but not used until the `salesforce` source exists: `object` must end in `__mdt` (custom metadata) or `__c` (custom setting), provider `soql` requires a single-`SELECT` `query` (and `query` is rejected for other providers), `limit` is 1-5000, every `fields` value must be a field API name or `Relationship.Field` path, and `where`/`orderBy` must not contain `;`.
+
+### Generating contracts
+
+`api-lens generate` writes contract files from OpenAPI specifications without connecting to Salesforce:
+
+```bash
+api-lens generate --spec src/salesforce --out contracts/generated
+api-lens generate --dry-run          # print what would be written
+api-lens generate --overwrite        # replace files from an earlier run
+```
+
+`--spec` (repeatable) and `generate.specs` accept OpenAPI files, directories (searched recursively; files without an `openapi`/`swagger` key are skipped) or globs. Each operation that matches `generate.methods`, `include` and `exclude` becomes one `<id>.contract.yaml` file, or one file per request body example when the spec has an `examples` map. Files start with a `# generated by api-lens` header and refer to the spec relative to the working directory. Existing files are never replaced unless `generate.overwrite` or `--overwrite` is set; output paths cannot leave `outDir`, and symbolic links are never followed. When several specs are found, each spec gets its own sub-folder so equal operation ids cannot collide. The command prints a table of `created`, `skipped-existing`, `untested` (with the reason) and `not-a-spec` rows and exits `0`; configuration, spec or output-path errors exit `2`. To run generated contracts without writing files, use `--source generate` with `validate`.
 
 ### Metrics
 
@@ -575,35 +589,6 @@ Line 2",400,negative
 
 - The first row provides the column headers (if `columns` is also set in YAML, it must match the CSV header exactly).
 - Untyped columns and `:string` columns stay strings; `expectedStatus`, `:number`, and `:boolean` convert cells to numbers, booleans, or `null` (when empty or `null`).
-
----
-
-## Generating contracts
-
-`api-lens generate` builds contract files from an OpenAPI specification without calling Salesforce:
-
-```bash
-api-lens generate --spec contacts.v1.api.yaml --out contracts/generated
-api-lens generate --spec contacts.v1.api.yaml --dry-run
-api-lens generate --overwrite
-```
-
-| Flag            | Description                                                                  |
-| --------------- | ---------------------------------------------------------------------------- |
-| `--spec <path>` | OpenAPI specification to read. Repeat the flag or configure `generate.spec`. |
-| `--out <dir>`   | Directory for generated files. Defaults to `generate.outDir`.                |
-| `--overwrite`   | Replace existing generated files. Without it, existing files are skipped.    |
-| `--dry-run`     | Print the plan without creating or changing any files.                       |
-
-Configuration, profiles and discovery work exactly as they do for `validate`. Use `--config <path>` and `--profile <name>` to select them. When `generate.spec` is set in the config file, a relative path resolves from that file's directory.
-
-Each generated operation is written as `<sanitised id>.contract.yaml` under `generate.outDir`. File names only use `[a-z0-9._-]`, and the writer refuses paths that escape the output directory. Generated files start with:
-
-```yaml
-# generated by api-lens; edits are overwritten when generate.overwrite is true
-```
-
-The command prints a table with `created`, `skipped-existing` and `untested` operations (including the reason a spec operation could not become a contract). It exits `0` on success, including when some operations are untested, and `2` for configuration, specification or output-path errors.
 
 ---
 

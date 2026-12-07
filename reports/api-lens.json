@@ -1,70 +1,32 @@
 [
   {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml > create contact",
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > valid",
     "outcome": {
       "kind": "report",
       "report": {
         "spec_endpoint": "/services/apexrest/contacts",
-        "endpoint_method": "POST",
-        "response_code": 400,
-        "response_time": 420.698856,
-        "isValid": false,
-        "errors": [
-          {
-            "field": "status",
-            "category": "status",
-            "message": "Expected HTTP 201, got 400",
-            "rule": "expectedStatus",
-            "expected": "201",
-            "actual": "400"
-          }
-        ],
+        "endpoint_method": "PUT",
+        "response_code": 200,
+        "response_time": 476.0562540000001,
+        "isValid": true,
+        "errors": [],
         "warnings": [],
         "soqlExecutions": [
           {
             "source": "fixture",
             "label": "contactId",
             "query": "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1",
-            "executionTimeMs": 351.7349720000002,
+            "executionTimeMs": 401.2799749999999,
             "timing": "client-round-trip",
             "rows": 1
           }
         ],
-        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-        "case": "create contact"
-      },
-      "contractFailure": true,
-      "exitCode": 1,
-      "responseBody": "{\"success\":false,\"message\":\"Insert failed. First exception on row 0; first error: DUPLICATES_DETECTED, Use one of these records?: []\",\"id\":null,\"data\":null}",
-      "requestBody": {
-        "id": "003ak00002QR101AAD",
-        "firstName": "Rohan",
-        "lastName": "Mehta",
-        "email": "[redacted]",
-        "phone": "[redacted]"
-      }
-    },
-    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-    "case": "create contact"
-  },
-  {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml > duplicate contact",
-    "outcome": {
-      "kind": "report",
-      "report": {
-        "spec_endpoint": "/services/apexrest/contacts",
-        "endpoint_method": "POST",
-        "response_code": 400,
-        "response_time": 479.9125399999998,
-        "isValid": true,
-        "errors": [],
-        "warnings": [],
-        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-        "case": "duplicate contact"
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "valid"
       },
       "contractFailure": false,
       "exitCode": 0,
-      "responseBody": "{\"success\":false,\"message\":\"Insert failed. First exception on row 0; first error: DUPLICATES_DETECTED, Use one of these records?: []\",\"id\":null,\"data\":null}",
+      "responseBody": "{\"success\":true,\"message\":\"Contact updated successfully\",\"id\":\"003ak00002QR101AAD\",\"data\":null}",
       "requestBody": {
         "id": "003ak00002QR101AAD",
         "firstName": "Arvind",
@@ -73,65 +35,7 @@
         "phone": "[redacted]"
       }
     },
-    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-    "case": "duplicate contact"
-  },
-  {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml > invalid email",
-    "outcome": {
-      "kind": "report",
-      "report": {
-        "spec_endpoint": "/services/apexrest/contacts",
-        "endpoint_method": "POST",
-        "response_code": 400,
-        "response_time": 420.80119000000013,
-        "isValid": true,
-        "errors": [],
-        "warnings": [],
-        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-        "case": "invalid email"
-      },
-      "contractFailure": false,
-      "exitCode": 0,
-      "responseBody": "{\"success\":false,\"message\":\"Insert failed. First exception on row 0; first error: INVALID_EMAIL_ADDRESS, Email: invalid email address: not-an-email: [Email]\",\"id\":null,\"data\":null}",
-      "requestBody": {
-        "id": "003ak00002QR101AAD",
-        "firstName": "Arvind",
-        "lastName": "Sharma",
-        "email": "[redacted]",
-        "phone": "[redacted]"
-      }
-    },
-    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-    "case": "invalid email"
-  },
-  {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml > missing last name",
-    "outcome": {
-      "kind": "report",
-      "report": {
-        "spec_endpoint": "/services/apexrest/contacts",
-        "endpoint_method": "POST",
-        "response_code": 400,
-        "response_time": 415.2761129999999,
-        "isValid": true,
-        "errors": [],
-        "warnings": [],
-        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-        "case": "missing last name"
-      },
-      "contractFailure": false,
-      "exitCode": 0,
-      "responseBody": "{\"success\":false,\"message\":\"Insert failed. First exception on row 0; first error: REQUIRED_FIELD_MISSING, Required fields are missing: [LastName]: [LastName]\",\"id\":null,\"data\":null}",
-      "requestBody": {
-        "id": "003ak00002QR101AAD",
-        "firstName": "Arvind",
-        "lastName": "",
-        "email": "[redacted]",
-        "phone": "[redacted]"
-      }
-    },
-    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.post.contract.yaml",
-    "case": "missing last name"
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "valid"
   }
 ]

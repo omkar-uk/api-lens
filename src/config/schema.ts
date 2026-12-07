@@ -1,7 +1,7 @@
 // src/config/schema.ts
 import { z } from 'zod';
 import { deepMerge } from './merge.js';
-import { checkFixtureSoql } from './soql.js';
+import { checkFixtureSoql, checkSafeSelect, checkSoqlFragment } from './soql.js';
 
 /**
  * Organization/Salesforce connection configuration.
@@ -81,6 +81,7 @@ export const ValidationSchema = z.strictObject({
   checkRequestBody: z.boolean().default(true),
   circularRefs: z.enum(['warn', 'error']).default('warn'),
   warningsAsErrors: z.boolean().default(false),
+  failOnUntested: z.boolean().default(false),
 });
 
 /**
@@ -224,7 +225,7 @@ const FixtureDefaultSchema = z.strictObject({
  * Contract generation from OpenAPI specifications (`contracts.source: generate`).
  */
 const GenerateFields = {
-  spec: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  specs: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
   outDir: z.string().min(1),
   overwrite: z.boolean(),
   methods: z.array(z.enum(['GET', 'POST', 'PUT', 'DELETE'])).min(1),
@@ -237,7 +238,7 @@ const GenerateFields = {
 };
 
 export const GenerateSchema = z.strictObject({
-  spec: GenerateFields.spec.optional(),
+  specs: GenerateFields.specs.optional(),
   outDir: GenerateFields.outDir.default('contracts/generated'),
   overwrite: GenerateFields.overwrite.default(false),
   methods: GenerateFields.methods.default(['GET']),
@@ -251,7 +252,7 @@ export const GenerateSchema = z.strictObject({
 
 // Profiles name only the keys they override; defaults must not be injected.
 const GenerateProfileSchema = z.strictObject({
-  spec: GenerateFields.spec.optional(),
+  specs: GenerateFields.specs.optional(),
   outDir: GenerateFields.outDir.optional(),
   overwrite: GenerateFields.overwrite.optional(),
   methods: GenerateFields.methods.optional(),
@@ -283,6 +284,88 @@ const ContractsProfileSchema = z.strictObject({
 
 export type GenerateConfig = z.infer<typeof GenerateSchema>;
 
+/** A column API name or a relationship path such as `Owner.Email`. */
+export const COLUMN_PATH_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$/;
+export const CUSTOM_METADATA_OBJECT_RE = /^[A-Za-z][A-Za-z0-9_]*__mdt$/;
+export const CUSTOM_SETTING_OBJECT_RE = /^[A-Za-z][A-Za-z0-9_]*__c$/;
+
+const ColumnSchema = z
+  .string()
+  .regex(COLUMN_PATH_RE, 'must be a field API name or a Relationship.Field path');
+
+/** Contract property -> Salesforce column. */
+const TEST_CASE_FIELD_DEFAULTS = {
+  id: 'DeveloperName',
+  active: 'Active__c',
+  spec: 'Spec__c',
+  endpoint: 'Endpoint__c',
+  method: 'Method__c',
+  expectedStatus: 'ExpectedStatus__c',
+  body: 'Body__c',
+  fixtures: 'Fixtures__c',
+  tags: 'Tags__c',
+  responseTimeWarnMs: 'ResponseWarnMs__c',
+} as const;
+
+const TestCaseFieldsSchema = z.strictObject({
+  id: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.id),
+  /** `null` means the table has no active flag: every row counts. */
+  active: ColumnSchema.nullable().default(TEST_CASE_FIELD_DEFAULTS.active),
+  spec: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.spec),
+  endpoint: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.endpoint),
+  method: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.method),
+  expectedStatus: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.expectedStatus),
+  body: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.body),
+  fixtures: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.fixtures),
+  tags: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.tags),
+  responseTimeWarnMs: ColumnSchema.default(TEST_CASE_FIELD_DEFAULTS.responseTimeWarnMs),
+});
+
+/**
+ * Where Salesforce-hosted test cases are read from (`contracts.source: salesforce`).
+ */
+export const TestCasesSchema = z.strictObject({
+  provider: z.enum(['custom-metadata', 'custom-setting', 'soql']).default('custom-metadata'),
+  object: z.string().min(1).default('ApiLens_TestCase__mdt'),
+  query: z.string().min(1).nullable().default(null),
+  where: z.string().min(1).nullable().default('Active__c = true'),
+  orderBy: z.string().min(1).nullable().default('DeveloperName'),
+  limit: z.number().int().min(1).max(5000).default(500),
+  fields: TestCaseFieldsSchema.prefault({}),
+  onInvalidRow: z.enum(['error', 'warn', 'skip']).default('error'),
+  onEmpty: z.enum(['error', 'warn']).default('error'),
+  saveTo: z.string().min(1).nullable().default(null),
+});
+
+export type TestCasesConfig = z.infer<typeof TestCasesSchema>;
+
+// Profiles name only the keys they override; defaults must not be injected.
+const TestCasesProfileSchema = z.strictObject({
+  provider: z.enum(['custom-metadata', 'custom-setting', 'soql']).optional(),
+  object: z.string().min(1).optional(),
+  query: z.string().min(1).nullable().optional(),
+  where: z.string().min(1).nullable().optional(),
+  orderBy: z.string().min(1).nullable().optional(),
+  limit: z.number().int().min(1).max(5000).optional(),
+  fields: z
+    .strictObject({
+      id: ColumnSchema.optional(),
+      active: ColumnSchema.nullable().optional(),
+      spec: ColumnSchema.optional(),
+      endpoint: ColumnSchema.optional(),
+      method: ColumnSchema.optional(),
+      expectedStatus: ColumnSchema.optional(),
+      body: ColumnSchema.optional(),
+      fixtures: ColumnSchema.optional(),
+      tags: ColumnSchema.optional(),
+      responseTimeWarnMs: ColumnSchema.optional(),
+    })
+    .optional(),
+  onInvalidRow: z.enum(['error', 'warn', 'skip']).optional(),
+  onEmpty: z.enum(['error', 'warn']).optional(),
+  saveTo: z.string().min(1).nullable().optional(),
+});
+
 // Reserved for later features. These keys remain accepted but ignored.
 const Reserved = z.record(z.string(), z.unknown()).optional();
 
@@ -295,6 +378,7 @@ export const ProfileSchema = z.strictObject({
   org: OrgSchema.partial().optional(),
   contracts: ContractsProfileSchema.optional(),
   generate: GenerateProfileSchema.optional(),
+  testCases: TestCasesProfileSchema.optional(),
   run: RunSchema.partial().optional(),
   validation: ValidationSchema.partial().optional(),
   thresholds: ThresholdsBase.partial().optional(),
@@ -329,6 +413,7 @@ export const ConfigSchemaBase = z.strictObject({
 
   metrics: MetricsSchema.prefault({}),
   generate: GenerateSchema.prefault({}),
+  testCases: TestCasesSchema.prefault({}),
   diff: Reserved,
   explain: Reserved,
 });
@@ -350,11 +435,11 @@ function checkGenerate(
   context: z.RefinementCtx
 ): void {
   const { generate } = input;
-  if (input.contracts.source.includes('generate') && generate.spec === undefined)
+  if (input.contracts.source.includes('generate') && generate.specs === undefined)
     context.addIssue({
       code: 'custom',
-      path: [...base, 'generate', 'spec'],
-      message: 'generate.spec is required when contracts.source includes "generate"',
+      path: [...base, 'generate', 'specs'],
+      message: 'generate.specs is required when contracts.source includes "generate"',
     });
   const writes = generate.methods.filter((method) =>
     (WRITE_METHODS as readonly string[]).includes(method)
@@ -376,8 +461,77 @@ function checkGenerate(
   }
 }
 
+interface TestCasesCheckInput {
+  testCases: TestCasesConfig;
+}
+
+/**
+ * Cross-field checks for `testCases`, run on the root config and on every merged
+ * profile. They apply whatever `contracts.source` is, so a broken section is
+ * caught before anyone selects `salesforce`.
+ */
+function checkTestCases(
+  input: TestCasesCheckInput,
+  base: (string | number)[],
+  context: z.RefinementCtx
+): void {
+  const { testCases } = input;
+  const at = (...path: string[]): (string | number)[] => [...base, 'testCases', ...path];
+
+  if (testCases.provider === 'soql') {
+    if (testCases.query === null)
+      context.addIssue({
+        code: 'custom',
+        path: at('query'),
+        message: 'testCases.query is required when testCases.provider is "soql"',
+      });
+    else {
+      const problem = checkSafeSelect(testCases.query, { requireLimit: false });
+      if (problem)
+        context.addIssue({
+          code: 'custom',
+          path: at('query'),
+          message: `testCases.query ${problem}`,
+        });
+    }
+  } else {
+    if (testCases.query !== null)
+      context.addIssue({
+        code: 'custom',
+        path: at('query'),
+        message: 'testCases.query is only used when testCases.provider is "soql"',
+      });
+    const pattern =
+      testCases.provider === 'custom-metadata'
+        ? CUSTOM_METADATA_OBJECT_RE
+        : CUSTOM_SETTING_OBJECT_RE;
+    if (!pattern.test(testCases.object))
+      context.addIssue({
+        code: 'custom',
+        path: at('object'),
+        message:
+          testCases.provider === 'custom-metadata'
+            ? `testCases.object "${testCases.object}" must be a custom metadata type API name ending in __mdt`
+            : `testCases.object "${testCases.object}" must be a custom setting API name ending in __c`,
+      });
+  }
+
+  // `where` and `orderBy` are SOQL fragments: they must not smuggle in a second statement.
+  for (const key of ['where', 'orderBy'] as const) {
+    const value = testCases[key];
+    const problem = value === null ? undefined : checkSoqlFragment(value);
+    if (problem)
+      context.addIssue({
+        code: 'custom',
+        path: at(key),
+        message: `testCases.${key} ${problem}`,
+      });
+  }
+}
+
 export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
   checkGenerate(config, [], context);
+  checkTestCases(config, [], context);
 
   // Root-level check: if the org uses sf-cli auth or the metrics session
   // is target-org, then targetOrg must be provided at the top level.
@@ -401,12 +555,14 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
         generate: config.generate,
         safety: config.safety,
         fixtures: config.fixtures,
+        testCases: config.testCases,
       },
       {
         contracts: profile.contracts ?? {},
         generate: profile.generate ?? {},
         safety: profile.safety ?? {},
         fixtures: profile.fixtures ?? {},
+        testCases: profile.testCases ?? {},
       }
     );
     const profileSources = ContractSourceListSchema.safeParse(profileEffective.contracts.source);
@@ -419,6 +575,8 @@ export const ConfigSchema = ConfigSchemaBase.superRefine((config, context) => {
         ['profiles', name],
         context
       );
+    if (profileSources.success)
+      checkTestCases({ testCases: profileEffective.testCases }, ['profiles', name], context);
 
     // Deep-merge the base org/metrics with the profile's overrides so we
     // validate the effective (resolved) configuration for this profile.

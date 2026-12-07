@@ -218,14 +218,21 @@ function toOutcome(context: {
     : contractFailure
       ? ExitCode.CONTRACT_FAILURE
       : ExitCode.TOOL_ERROR;
-  const report =
-    context.resolved?.caseName !== undefined
-      ? {
-          ...context.report,
-          contract: context.resolved.origin.detail,
-          case: context.resolved.caseName,
-        }
-      : context.report;
+  const resolved = context.resolved;
+  // Salesforce rows are identified by their origin id; other named cases keep
+  // the contract file + case name pair.
+  const report: ValidationReport =
+    resolved === undefined
+      ? context.report
+      : resolved.origin.kind === 'salesforce'
+        ? { ...context.report, source: 'salesforce', origin: resolved.id }
+        : resolved.caseName !== undefined
+          ? {
+              ...context.report,
+              contract: resolved.origin.detail,
+              case: resolved.caseName,
+            }
+          : context.report;
 
   return {
     kind: 'report',

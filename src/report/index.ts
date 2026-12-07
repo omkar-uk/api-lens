@@ -74,6 +74,10 @@ export interface ValidationReport {
   contract?: string;
   /** Case name when a contract defines multiple cases (optional). */
   case?: string;
+  /** Where the contract came from, when not a contract file (`salesforce`, `generate`). */
+  source?: string;
+  /** Stable id of that contract, for example `sf:ApiLens_TestCase__mdt/Get_Contact`. */
+  origin?: string;
 }
 
 /**
@@ -99,6 +103,7 @@ export function printReport(
 
   console.log('');
   console.log(`  ${statusIcon} ${statusLabel}`);
+  if (report.origin !== undefined) console.log(`  Origin   : ${safeDiagnostic(report.origin)}`);
   console.log(`  Endpoint : ${report.endpoint_method} ${report.spec_endpoint}`);
   console.log(`  Status   : ${report.response_code}`);
   console.log(`  Time     : ${report.response_time.toFixed(2)} ms`);

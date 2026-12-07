@@ -11,7 +11,7 @@ function options(overrides: Record<string, unknown> = {}): GenerateConfig {
     schemaVersion: 1,
     safety,
     generate: {
-      spec: 's.yaml',
+      specs: 's.yaml',
       fixtureDefaults: { contactId: { soql: 'SELECT Id FROM Contact LIMIT 1', field: 'Id' } },
       ...overrides,
     },

@@ -6,10 +6,10 @@
  * connection is made.
  */
 
-import { dirname, relative, resolve } from 'node:path';
+import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { resolveConfig } from '../config/config-loader.js';
-import type { RuntimeConfig } from '../config/resolve.js';
 import { buildContractsFromSpec } from '../contract/generate.js';
+import { discoverSpecFiles } from '../contract/spec-files.js';
 import { writeContracts, type ContractToWrite, type WriteResult } from '../contract/writer.js';
 import { ExitCode } from '../constants.js';
 import { loadOpenAPISpec } from '../spec/loader.js';
@@ -18,7 +18,7 @@ export interface GenerateOptions {
   cwd: string;
   config?: string;
   profile?: string;
-  /** OpenAPI specification files; relative paths resolve from `cwd`. */
+  /** OpenAPI files, directories or globs; relative paths resolve from `cwd`. */
   spec?: readonly string[];
   /** Output directory; a relative path resolves from `cwd`. */
   out?: string;
@@ -35,6 +35,8 @@ export interface GenerateSummary {
   created: WriteResult[];
   skippedExisting: WriteResult[];
   untested: { operation: string; reason: string }[];
+  /** Files found while scanning a directory or glob that are not OpenAPI documents. */
+  notSpecs: string[];
 }
 
 /**
@@ -58,15 +60,14 @@ export async function runGenerateCommand(options: GenerateOptions): Promise<numb
 /** Loads config and specs, then writes (or plans) the generated contracts. */
 export async function generateContracts(options: GenerateOptions): Promise<GenerateSummary> {
   const cwd = resolve(options.cwd);
-  const specFlags =
-    options.spec !== undefined && options.spec.length > 0
-      ? options.spec.map((path) => resolve(cwd, path))
-      : undefined;
   const outFlag = options.out === undefined ? undefined : resolve(cwd, options.out);
+  const specFlags =
+    options.spec !== undefined && options.spec.length > 0 ? options.spec : undefined;
   const flags: Record<string, unknown> = {
     ...(options.config !== undefined ? { config: options.config } : {}),
     ...(options.profile !== undefined ? { profile: options.profile } : {}),
-    ...(specFlags !== undefined ? { spec: specFlags } : {}),
+    // Kept as typed: paths and globs from the command line are relative to `cwd`.
+    ...(specFlags !== undefined ? { spec: [...specFlags] } : {}),
     ...(outFlag !== undefined ? { out: outFlag } : {}),
     ...(options.overwrite !== undefined ? { overwrite: options.overwrite } : {}),
   };
@@ -78,15 +79,31 @@ export async function generateContracts(options: GenerateOptions): Promise<Gener
   });
 
   const base = config.configPath ? dirname(config.configPath) : cwd;
-  const specs = specList(config.generate.spec, base);
+  if (config.generate.specs === undefined)
+    throw new Error(
+      'No OpenAPI specification configured. Pass --spec <path> or set generate.specs.'
+    );
+  // Entries given with --spec are relative to cwd; entries from the config file to its folder.
+  const specBase = specFlags !== undefined ? cwd : base;
+  const { files: specs, skipped } = await discoverSpecFiles(config.generate.specs, specBase);
   const outDir = resolve(base, config.generate.outDir);
 
   const contracts: ContractToWrite[] = [];
   const untested: GenerateSummary['untested'] = [];
+  const names = new Set<string>();
   for (const specPath of specs) {
     const spec = await loadOpenAPISpec(specPath, config.validation.circularRefs);
     const result = buildContractsFromSpec(spec, specPath, config.generate, config.safety);
-    contracts.push(...result.contracts.map(({ id, contract }) => ({ id, contract })));
+    // Contract files must stay portable: point at the spec relative to cwd, not an absolute path.
+    const portableSpec = relative(cwd, specPath).split(sep).join('/');
+    // With several specs, two operations can share an id; keep each spec in its own folder.
+    const folder = specs.length > 1 ? uniqueFolder(specPath, cwd, names) : '';
+    contracts.push(
+      ...result.contracts.map(({ id, contract }) => ({
+        id: folder === '' ? id : `${folder}/${id}`,
+        contract: { ...contract, spec: portableSpec },
+      }))
+    );
     untested.push(...result.untested);
   }
 
@@ -101,15 +118,23 @@ export async function generateContracts(options: GenerateOptions): Promise<Gener
     created: writes.filter((write) => write.status === 'created'),
     skippedExisting: writes.filter((write) => write.status === 'skipped-existing'),
     untested,
+    notSpecs: skipped.map((item) => item.file),
   };
 }
 
-function specList(spec: RuntimeConfig['generate']['spec'], base: string): string[] {
-  if (spec === undefined)
-    throw new Error(
-      'No OpenAPI specification configured. Pass --spec <path> or set generate.spec.'
-    );
-  return (Array.isArray(spec) ? spec : [spec]).map((path) => resolve(base, path));
+/** Folder name for one spec: its path from cwd without extension, made unique and file-safe. */
+function uniqueFolder(specPath: string, cwd: string, taken: Set<string>): string {
+  const rel = relative(cwd, specPath);
+  const path = rel.startsWith('..') ? basename(specPath) : rel;
+  const stem = path.slice(0, path.length - extname(path).length);
+  let name =
+    stem
+      .split(sep)
+      .join('-')
+      .replace(/[^A-Za-z0-9._-]+/g, '_') || 'spec';
+  for (let n = 2; taken.has(name); n += 1) name = `${name}-${n}`;
+  taken.add(name);
+  return name;
 }
 
 function printSummary(summary: GenerateSummary, cwd: string, stdout: (line: string) => void): void {
@@ -124,6 +149,12 @@ function printSummary(summary: GenerateSummary, cwd: string, stdout: (line: stri
       'file already exists; pass --overwrite to replace it',
     ]);
   for (const item of summary.untested) rows.push(['untested', item.operation, item.reason]);
+  for (const file of summary.notSpecs)
+    rows.push([
+      'not-a-spec',
+      displayPath(file, cwd),
+      'found while scanning; no openapi/swagger key',
+    ]);
 
   if (rows.length === 0) {
     stdout('No contracts generated.');

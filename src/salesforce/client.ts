@@ -238,6 +238,70 @@ export async function fetchFixtures(
 }
 
 // ---------------------------------------------------------------------------
+// Paged record queries (test case rows)
+// ---------------------------------------------------------------------------
+
+/** What to fetch: a first page by SOQL, or a follow-up page by `nextRecordsUrl`. */
+export type QueryPageRequest = { soql: string } | { nextRecordsUrl: string };
+
+/**
+ * Fetches one page of query results. The first page uses the REST query
+ * endpoint; later pages follow the `nextRecordsUrl` Salesforce returned, which
+ * must stay on the instance and under `/services/data/`. Uses the same timeout,
+ * network retry and error handling as fixture queries; HTTP failures keep their
+ * status (401 lets the caller refresh the session).
+ */
+export async function queryPage(
+  clientConfig: SalesforceClientConfig,
+  request: QueryPageRequest,
+  onRetry?: (attempt: number) => void
+): Promise<QueryResult> {
+  const config = SalesforceClientConfigSchema.parse(clientConfig);
+  const baseUrl = new URL(config.instanceUrl);
+  if (baseUrl.protocol !== 'https:') throw new Error('Salesforce instance URL must use HTTPS.');
+
+  let url: URL;
+  if ('soql' in request) {
+    url = new URL(`/services/data/v${config.apiVersion}/query`, baseUrl.origin);
+    url.searchParams.set('q', request.soql);
+  } else {
+    url = new URL(request.nextRecordsUrl, baseUrl.origin);
+    if (url.origin !== baseUrl.origin || !url.pathname.startsWith('/services/data/'))
+      throw new Error('Salesforce returned an unexpected nextRecordsUrl; refusing to follow it.');
+  }
+
+  const response = await retryNetwork(
+    () =>
+      fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${config.accessToken}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(config.timeoutMs),
+      }),
+    config.retries,
+    onRetry
+  );
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new SalesforceHttpError(
+      `Salesforce query failed. HTTP ${response.status}: ${redactSecrets(errorBody)}`,
+      response.status
+    );
+  }
+
+  try {
+    return QueryResultSchema.parse(await response.json());
+  } catch (error: unknown) {
+    if (error instanceof z.ZodError)
+      throw new Error(
+        `Invalid Salesforce query response: ${redactSecrets(z.prettifyError(error))}`,
+        { cause: error }
+      );
+    throw new Error('Salesforce returned invalid JSON for the query.', { cause: error });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Path variable substitution
 // ---------------------------------------------------------------------------
 

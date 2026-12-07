@@ -120,7 +120,8 @@
           "type": "string",
           "enum": ["warn", "error"]
         },
-        "warningsAsErrors": { "default": false, "type": "boolean" }
+        "warningsAsErrors": { "default": false, "type": "boolean" },
+        "failOnUntested": { "default": false, "type": "boolean" }
       },
       "additionalProperties": false
     },
@@ -265,7 +266,7 @@
           "generate": {
             "type": "object",
             "properties": {
-              "spec": {
+              "specs": {
                 "anyOf": [
                   { "type": "string", "minLength": 1 },
                   {
@@ -316,6 +317,81 @@
                 "additionalProperties": { "type": "string", "minLength": 1 }
               },
               "onMissing": { "type": "string", "enum": ["skip", "error"] }
+            },
+            "additionalProperties": false
+          },
+          "testCases": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": ["custom-metadata", "custom-setting", "soql"]
+              },
+              "object": { "type": "string", "minLength": 1 },
+              "query": {
+                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              },
+              "where": {
+                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              },
+              "orderBy": {
+                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              },
+              "limit": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "fields": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "active": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "spec": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "fixtures": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "tags": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  },
+                  "responseTimeWarnMs": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "onInvalidRow": {
+                "type": "string",
+                "enum": ["error", "warn", "skip"]
+              },
+              "onEmpty": { "type": "string", "enum": ["error", "warn"] },
+              "saveTo": {
+                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              }
             },
             "additionalProperties": false
           },
@@ -373,7 +449,8 @@
                 "type": "string",
                 "enum": ["warn", "error"]
               },
-              "warningsAsErrors": { "default": false, "type": "boolean" }
+              "warningsAsErrors": { "default": false, "type": "boolean" },
+              "failOnUntested": { "default": false, "type": "boolean" }
             },
             "additionalProperties": false
           },
@@ -651,7 +728,7 @@
       "default": {},
       "type": "object",
       "properties": {
-        "spec": {
+        "specs": {
           "anyOf": [
             { "type": "string", "minLength": 1 },
             {
@@ -715,6 +792,112 @@
           "default": "skip",
           "type": "string",
           "enum": ["skip", "error"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "testCases": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "provider": {
+          "default": "custom-metadata",
+          "type": "string",
+          "enum": ["custom-metadata", "custom-setting", "soql"]
+        },
+        "object": {
+          "default": "ApiLens_TestCase__mdt",
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "default": null,
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "where": {
+          "default": "Active__c = true",
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "orderBy": {
+          "default": "DeveloperName",
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "limit": {
+          "default": 500,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "fields": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "id": {
+              "default": "DeveloperName",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "active": {
+              "default": "Active__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "spec": {
+              "default": "Spec__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "endpoint": {
+              "default": "Endpoint__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "method": {
+              "default": "Method__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "expectedStatus": {
+              "default": "ExpectedStatus__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "body": {
+              "default": "Body__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "fixtures": {
+              "default": "Fixtures__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "tags": {
+              "default": "Tags__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            },
+            "responseTimeWarnMs": {
+              "default": "ResponseWarnMs__c",
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "onInvalidRow": {
+          "default": "error",
+          "type": "string",
+          "enum": ["error", "warn", "skip"]
+        },
+        "onEmpty": {
+          "default": "error",
+          "type": "string",
+          "enum": ["error", "warn"]
+        },
+        "saveTo": {
+          "default": null,
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
         }
       },
       "additionalProperties": false
