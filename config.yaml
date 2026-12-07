@@ -40,7 +40,7 @@ contracts:
 # --- How runs are executed ---
 run:
   failFast: false # true: stop after the first failing contract.
-  # concurrency: 1 # Number of contracts run in parallel (minimum 1).
+  concurrency: 3 # Number of contracts run in parallel (minimum 1).
   retries: 1 # Retry attempts for network errors (0-5); the endpoint request is retried only for GET.
   # repeat: 1 # Run every contract this many times (minimum 1), useful for timing checks.
 
@@ -101,19 +101,19 @@ profiles:
   #   failOn: [schema, status, threshold, warnings]
 
 # --- Contract generation from OpenAPI specs (used by `api-lens generate` and when contracts.source includes "generate") ---
-# generate:
-#   specs: [src/salesforce] # OpenAPI files, directories (searched recursively for .yaml/.yml/.json specs) or globs, for example [specs/, 'api/**/*.api.yaml']; required when source includes generate.
-#   outDir: contracts/generated # Directory generated contract files are written to.
-#   overwrite: false # true: replace existing generated files.
-#   methods: [GET] # HTTP methods to generate for; POST/PUT/DELETE also need safety.allowWriteMethods: true.
-#   include: ['/services/apexrest/**'] # Endpoint paths to include, across all specs (globs).
-#   exclude: [] # Endpoint paths to skip (globs).
-#   fixtureDefaults: # SOQL fixtures shared by all specs, keyed by path-parameter / placeholder name; each needs a single SELECT (and LIMIT when fixtures.requireLimit is true).
-#     contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
-#     accountId: { soql: 'SELECT Id FROM Account ORDER BY CreatedDate DESC LIMIT 1', field: Id }
-#   bodyFrom: example # Request body source: "example" (spec examples), "schema" (built from required properties) or "none".
-#   bodyBindings: {} # Body property name -> fixture name, applied to every spec, for example { contactId: contactId }.
-#   onMissing: skip # When a fixture or body value is missing: "skip" the operation or "error".
+generate:
+  specs: [src/salesforce] # OpenAPI files, directories (searched recursively for .yaml/.yml/.json specs) or globs, for example [specs/, 'api/**/*.api.yaml']; required when source includes generate.
+  outDir: contracts/generated # Directory generated contract files are written to.
+  overwrite: false # true: replace existing generated files.
+  methods: [GET, PUT] # HTTP methods to generate for; POST/PUT/DELETE also need safety.allowWriteMethods: true.
+  include: ['/services/apexrest/**'] # Endpoint paths to include, across all specs (globs).
+  exclude: [] # Endpoint paths to skip (globs).
+  fixtureDefaults: # SOQL fixtures shared by all specs, keyed by path-parameter / placeholder name; each needs a single SELECT (and LIMIT when fixtures.requireLimit is true).
+    contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+    accountId: { soql: 'SELECT Id FROM Account ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+  bodyFrom: example # Request body source: "example" (spec examples), "schema" (built from required properties) or "none".
+  bodyBindings: {} # Body property name -> fixture name, applied to every spec, for example { contactId: contactId }.
+  onMissing: skip # When a fixture or body value is missing: "skip" the operation or "error".
 
 # --- Salesforce-hosted test cases (used when contracts.source includes "salesforce"; not implemented yet) ---
 # testCases:

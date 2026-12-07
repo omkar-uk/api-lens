@@ -72,15 +72,17 @@ export function createSfRunner(command = 'sf'): SfRunner {
   return {
     async run(args, opts) {
       const timeoutMs = opts.timeoutMs || DEFAULT_TIMEOUT_MS;
-      // Merge base environment with user-provided env vars.
+      // Merge base environment with user-provided env vars. The JWT private key
+      // is only for api-lens's own login; the sf CLI never receives it.
+      const { SF_PRIVATE_KEY: _privateKey, ...inherited } = process.env;
       const env = {
-        ...process.env,
+        ...inherited,
         ...SF_COMMAND_ENV,
         ...(opts.env ?? {}),
       };
-
+      
       const { executable, prefixArgs } = await resolveExecutable(command);
-
+      
       let stdout: string;
       let stderr: string;
       try {
@@ -97,7 +99,7 @@ export function createSfRunner(command = 'sf'): SfRunner {
           stderr?: string;
           killed?: boolean;
         };
-
+        
         const envelope = parseEnvelope(details.stdout ?? '');
         // Suppress stderr for `apex log` commands to avoid noisy output.
         const safeStderr =
@@ -197,7 +199,7 @@ async function resolveExecutable(command: string): Promise<ResolvedExecutable> {
       .find((value) => value.length > 0 && extname(value).toLowerCase() === '.cmd');
     if (located) return resolveExecutable(located);
   }
-
+  
   if (!extname(command)) {
     // If no extension, search for the command via `where.exe` on Windows.
     const where = await execFileAsync('where.exe', [command], {
@@ -226,12 +228,12 @@ async function resolveExecutable(command: string): Promise<ResolvedExecutable> {
     throw new SfCliError(
       'The configured Salesforce CLI command must resolve to sf.cmd on Windows.'
     );
-
+  
   const candidates = [
     join(dirname(shim), 'node_modules', '@salesforce', 'cli', 'bin', 'run.js'),
     join(dirname(dirname(shim)), 'node_modules', '@salesforce', 'cli', 'bin', 'run.js'),
   ];
-
+  
   for (const candidate of candidates)
     try {
       await access(candidate);
@@ -242,7 +244,7 @@ async function resolveExecutable(command: string): Promise<ResolvedExecutable> {
 
   const contents = await readFile(shim, 'utf8').catch(() => '');
   const match = contents.match(/(?:%~?dp0%?)[\\/]?([^\r\n"']*?\.js)/i);
-
+  
   if (match?.[1]) {
     const entry = resolve(dirname(shim), match[1].replaceAll('\\', '/'));
     try {
@@ -252,7 +254,7 @@ async function resolveExecutable(command: string): Promise<ResolvedExecutable> {
       // Fall through to a safe, actionable error.
     }
   }
-
+  
   throw new SfCliError('Could not resolve the Salesforce CLI Windows shim without a shell.');
 }
 

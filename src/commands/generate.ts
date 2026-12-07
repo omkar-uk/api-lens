@@ -4,6 +4,17 @@
  * `api-lens generate`: load configuration, read one or more OpenAPI
  * specifications, build contracts and write them as YAML files. No Salesforce
  * connection is made.
+ *
+ * This module is the core of the `generate` subcommand. Its responsibilities are:
+ * 1. Resolve configuration (config file, profile, spec paths, output directory)
+ * 2. Discover and load OpenAPI specification files
+ * 3. Build contract objects from each specification
+ * 4. Write contracts as YAML files (or plan them in dry-run mode)
+ * 5. Summarize results (created, skipped, untested, non-spec files)
+ *
+ * All operations are relative to the provided `cwd` working directory. No
+ * Salesforce API calls are made — this command only processes local OpenAPI
+ * documents and generates contract YAML files.
  */
 
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
@@ -15,33 +26,53 @@ import { ExitCode } from '../constants.js';
 import { loadOpenAPISpec } from '../spec/loader.js';
 
 export interface GenerateOptions {
+  /** Current working directory; all relative paths resolve from here. */
   cwd: string;
+  /** Path to the api-lens configuration file (optional). */
   config?: string;
+  /** Profile name to select from the configuration (optional). */
   profile?: string;
-  /** OpenAPI files, directories or globs; relative paths resolve from `cwd`. */
+  /** OpenAPI files, directories or glob patterns; relative paths resolve from `cwd`. */
   spec?: readonly string[];
   /** Output directory; a relative path resolves from `cwd`. */
   out?: string;
+  /** If true, overwrite existing output files without prompting. */
   overwrite?: boolean;
+  /** If true, plan what would be written without actually writing files. */
   dryRun?: boolean;
+  /** Environment variables to override during configuration resolution. */
   env?: NodeJS.ProcessEnv;
+  /** Optional callback receiving stdout output lines (for testability). */
   stdout?: (line: string) => void;
+  /** Optional callback receiving stderr output lines (for testability). */
   stderr?: (line: string) => void;
 }
 
 export interface GenerateSummary {
+  /** Absolute path to the output directory from which contracts were written. */
   outDir: string;
+  /** If true, no files were actually written (only planned). */
   dryRun: boolean;
+  /** Contracts that were successfully created/written. */
   created: WriteResult[];
+  /** Contracts that were skipped because they already existed. */
   skippedExisting: WriteResult[];
+  /** Operations that could not be fully tested against the spec. */
   untested: { operation: string; reason: string }[];
-  /** Files found while scanning a directory or glob that are not OpenAPI documents. */
+  /** Files encountered during spec discovery that lack an openapi/swagger key. */
   notSpecs: string[];
 }
 
 /**
- * Runs `api-lens generate` and returns the process exit code. Configuration,
- * spec and write problems all become exit code 2.
+ * Runs `api-lens generate` and returns the process exit code.
+ *
+ * Exit code meanings:
+ *   0 - SUCCESS: command completed successfully
+ *   2 - TOOL_ERROR: configuration, spec, or write errors occurred
+ *   Other: unexpected errors
+ *
+ * Problems with configuration, specification discovery, or writing contracts
+ * all result in exit code 2, and the error details are written to stderr.
  */
 export async function runGenerateCommand(options: GenerateOptions): Promise<number> {
   const stdout = options.stdout ?? ((line: string) => console.log(line));
@@ -57,9 +88,26 @@ export async function runGenerateCommand(options: GenerateOptions): Promise<numb
   }
 }
 
-/** Loads config and specs, then writes (or plans) the generated contracts. */
+/**
+ * Loads configuration, discovers OpenAPI specifications, builds contracts from
+ * them, and writes (or plans) the resulting contract YAML files.
+ *
+ * Steps performed:
+ * 1. Resolve configuration using the provided flags and/or config file.
+ * 2. Discover specification files matching the configured patterns.
+ * 3. Load each spec and build contract objects from it.
+ * 4. Write contracts to the output directory (or plan them in dry-run mode).
+ * 5. Return a summary of what was created, skipped, could not be tested, or
+ *    was found to not be a spec.
+ *
+ * Exit-related notes:
+ * - Configuration errors, missing specs, or write failures result in an thrown
+ *   error, which `runGenerateCommand` catches and translates to exit code 2.
+ * - The `dryRun` flag causes files to be planned but not written.
+ */
 export async function generateContracts(options: GenerateOptions): Promise<GenerateSummary> {
   const cwd = resolve(options.cwd);
+
   const outFlag = options.out === undefined ? undefined : resolve(cwd, options.out);
   const specFlags =
     options.spec !== undefined && options.spec.length > 0 ? options.spec : undefined;
@@ -79,10 +127,12 @@ export async function generateContracts(options: GenerateOptions): Promise<Gener
   });
 
   const base = config.configPath ? dirname(config.configPath) : cwd;
+
   if (config.generate.specs === undefined)
     throw new Error(
       'No OpenAPI specification configured. Pass --spec <path> or set generate.specs.'
     );
+  
   // Entries given with --spec are relative to cwd; entries from the config file to its folder.
   const specBase = specFlags !== undefined ? cwd : base;
   const { files: specs, skipped } = await discoverSpecFiles(config.generate.specs, specBase);
@@ -122,7 +172,22 @@ export async function generateContracts(options: GenerateOptions): Promise<Gener
   };
 }
 
-/** Folder name for one spec: its path from cwd without extension, made unique and file-safe. */
+/**
+ * Generates a unique, file-safe folder name for a specification file.
+ *
+ * When multiple specs are processed, each needs its own subfolder to prevent
+ * operation ID collisions. This function creates a folder name from the spec's
+ * relative path (from `cwd`), stripping the extension and replacing path
+ * separators with dashes. If the name collides with a previously used name,
+ * a numeric suffix (-2, -3, etc.) is appended.
+ *
+ * @param specPath - Absolute or relative path to the spec file.
+ * @param cwd - Current working directory used as the base for relative paths.
+ * @param taken - Set of folder names already assigned to earlier specs; used
+ *                to ensure uniqueness by appending suffixes if needed.
+ * @returns A unique folder name (empty string if there's only one spec, so no
+ *          folder prefix is needed).
+ */
 function uniqueFolder(specPath: string, cwd: string, taken: Set<string>): string {
   const rel = relative(cwd, specPath);
   const path = rel.startsWith('..') ? basename(specPath) : rel;
@@ -137,6 +202,24 @@ function uniqueFolder(specPath: string, cwd: string, taken: Set<string>): string
   return name;
 }
 
+/**
+ * Prints a formatted summary of the generate operation results to stdout.
+ *
+ * The summary includes:
+ * - Created/planed contracts (with status and file path)
+ * - Skipped-existing files (with reason)
+ * - Untested operations (with reason)
+ * - Non-spec files found during scanning (with path)
+ *
+ * Output format is a aligned table with STATUS, FILE/OPERATION, and REASON
+ * columns, followed by a summary line counting created, skipped, and untested
+ * items. If the summary is empty (no contracts to report), a "No contracts
+ * generated." message is printed instead.
+ *
+ * @param summary - The generate summary containing results to display.
+ * @param cwd - Current working directory used to make paths relative in output.
+ * @param stdout - Callback to write output lines to (defaults to console.log).
+ */
 function printSummary(summary: GenerateSummary, cwd: string, stdout: (line: string) => void): void {
   const rows: [string, string, string][] = [];
   const createdStatus = summary.dryRun ? 'would-create' : 'created';
@@ -179,6 +262,18 @@ function printSummary(summary: GenerateSummary, cwd: string, stdout: (line: stri
   if (summary.dryRun) stdout('Dry run: no files were written.');
 }
 
+/**
+ * Converts an absolute path to a relative path from `cwd` for display purposes.
+ *
+ * If the path is within the cwd, the relative path is returned (e.g.
+ * "specs/petstore.yaml"). If the path is outside cwd, the original absolute
+ * path is returned unchanged.
+ *
+ * @param path - The absolute path to display.
+ * @param cwd - The current working directory used as the base for relativity.
+ * @returns A relative path relative to cwd, or the original path if it cannot
+ *          be made relative.
+ */
 function displayPath(path: string, cwd: string): string {
   const shown = relative(cwd, path);
   return shown.length > 0 ? shown : path;

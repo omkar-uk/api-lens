@@ -1,13 +1,13 @@
 [
   {
-    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > valid",
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > update email and phone",
     "outcome": {
       "kind": "report",
       "report": {
         "spec_endpoint": "/services/apexrest/contacts",
         "endpoint_method": "PUT",
         "response_code": 200,
-        "response_time": 476.0562540000001,
+        "response_time": 660.2957980000001,
         "isValid": true,
         "errors": [],
         "warnings": [],
@@ -16,11 +16,126 @@
             "source": "fixture",
             "label": "contactId",
             "query": "SELECT Id FROM Contact WHERE Id = '003ak00002QR101AAD' LIMIT 1",
-            "executionTimeMs": 401.2799749999999,
+            "executionTimeMs": 323.7207760000001,
             "timing": "client-round-trip",
             "rows": 1
           }
         ],
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "update email and phone"
+      },
+      "contractFailure": false,
+      "exitCode": 0,
+      "responseBody": "{\"success\":true,\"message\":\"Contact updated successfully\",\"id\":\"003ak00002QR101AAD\",\"data\":null}",
+      "requestBody": {
+        "id": "003ak00002QR101AAD",
+        "firstName": "Arvind",
+        "lastName": "Sharma",
+        "email": "[redacted]",
+        "phone": "[redacted]"
+      }
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "update email and phone"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > invalid email",
+    "outcome": {
+      "kind": "report",
+      "report": {
+        "spec_endpoint": "/services/apexrest/contacts",
+        "endpoint_method": "PUT",
+        "response_code": 400,
+        "response_time": 493.60705899999994,
+        "isValid": true,
+        "errors": [],
+        "warnings": [],
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "invalid email"
+      },
+      "contractFailure": false,
+      "exitCode": 0,
+      "responseBody": "{\"success\":false,\"message\":\"Update failed. First exception on row 0 with id 003ak00002QR101AAD; first error: INVALID_EMAIL_ADDRESS, Email: invalid email address: not-an-email: [Email]\",\"id\":null,\"data\":null}",
+      "requestBody": {
+        "id": "003ak00002QR101AAD",
+        "firstName": "Arvind",
+        "lastName": "Sharma",
+        "email": "[redacted]",
+        "phone": "[redacted]"
+      }
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "invalid email"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > missing last name",
+    "outcome": {
+      "kind": "report",
+      "report": {
+        "spec_endpoint": "/services/apexrest/contacts",
+        "endpoint_method": "PUT",
+        "response_code": 400,
+        "response_time": 497.6632169999998,
+        "isValid": true,
+        "errors": [],
+        "warnings": [],
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "missing last name"
+      },
+      "contractFailure": false,
+      "exitCode": 0,
+      "responseBody": "{\"success\":false,\"message\":\"Update failed. First exception on row 0 with id 003ak00002QR101AAD; first error: REQUIRED_FIELD_MISSING, Required fields are missing: [LastName]: [LastName]\",\"id\":null,\"data\":null}",
+      "requestBody": {
+        "id": "003ak00002QR101AAD",
+        "firstName": "Arvind",
+        "email": "[redacted]",
+        "phone": "[redacted]"
+      }
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "missing last name"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > non-existent contact id",
+    "outcome": {
+      "kind": "report",
+      "report": {
+        "spec_endpoint": "/services/apexrest/contacts",
+        "endpoint_method": "PUT",
+        "response_code": 400,
+        "response_time": 397.25641700000006,
+        "isValid": true,
+        "errors": [],
+        "warnings": [],
+        "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+        "case": "non-existent contact id"
+      },
+      "contractFailure": false,
+      "exitCode": 0,
+      "responseBody": "{\"success\":false,\"message\":\"List has no rows for assignment to SObject\",\"id\":null,\"data\":null}",
+      "requestBody": {
+        "id": "003000000000000AAA",
+        "firstName": "Arvind",
+        "lastName": "Sharma",
+        "email": "[redacted]",
+        "phone": "[redacted]"
+      }
+    },
+    "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
+    "case": "non-existent contact id"
+  },
+  {
+    "name": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml > valid",
+    "outcome": {
+      "kind": "report",
+      "report": {
+        "spec_endpoint": "/services/apexrest/contacts",
+        "endpoint_method": "PUT",
+        "response_code": 200,
+        "response_time": 602.4477539999998,
+        "isValid": true,
+        "errors": [],
+        "warnings": [],
         "contract": "/home/unthinkable-lap/Desktop/Progata/api-lens/src/salesforce/contacts/contacts.v1.put.contract.yaml",
         "case": "valid"
       },

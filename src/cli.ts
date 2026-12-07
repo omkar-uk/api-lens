@@ -326,16 +326,22 @@ Exit codes:
 
       // A TuiPresenter renders exactly one run (it disposes the terminal when
       // that run finishes), so every work item gets its own instance.
+      // The application header is shown once per run, not once per work item.
+      let headerShown = false;
       const createTuiPresenter = (): TuiPresenter | undefined => {
         if (!mode.enabled || machineStdout) return undefined;
         try {
-          return new TuiPresenter({
+          const showHeader = !headerShown;
+          const presenter = new TuiPresenter({
+            header: showHeader,
             animation: output.animation === true,
             inspect: output.inspect === true,
             verbose: output.verbose === true,
             colorDisabled,
             forceAscii: output.ascii === true,
           });
+          headerShown = true;
+          return presenter;
         } catch {
           // Fall back to plain output if the terminal cannot be initialised.
           return undefined;
