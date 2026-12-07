@@ -1,4 +1,5 @@
 /**
+ * contract/work-items.ts
  *
  * Turns contract files into the units of work the validator runs.
  *

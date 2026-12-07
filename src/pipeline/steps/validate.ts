@@ -1,25 +1,25 @@
 /**
- * commands/validate-steps.ts
+ * pipeline/steps/validate.ts
  *
- * Steps that only the `validate` command uses. The steps shared with other
- * commands live in src/pipeline/steps/.
+ * Steps that only the `validate` command uses. They live beside the shared
+ * pipeline steps so `src/commands/` contains command entrypoints only.
  */
 
-import type { Contract } from '../contract/schema.js';
-import { messageOf } from '../pipeline/errors.js';
-import type { Spec } from '../pipeline/steps/spec.js';
-import { SkipPipelineError, type Step } from '../pipeline/runner.js';
-import { callApexRest, fillBodyVariables, fillPathVariables } from '../salesforce/client.js';
-import type { ValidationReport } from '../report/index.js';
-import { evaluateResponse, type ResponseEvaluation } from '../validation/evaluate.js';
-import type { ValidationEvent } from '../validation/events.js';
-import type { RuntimeConfig } from '../config/resolve.js';
-import type { EndpointMetrics, SoqlExecution, ValidationError } from '../report/index.js';
-import type { MetricsCollector, MetricsContext } from '../sfcli/metrics.js';
-import type { SessionPlan } from '../sfcli/session.js';
-import type { SessionHolder } from '../contract/session.js';
-import { hasRequestBodySchema, validateRequestBody } from '../validator/schema.js';
-import { redactFields, redactValidationActual } from '../report/sanitize.js';
+import type { Contract } from '../../contract/schema.js';
+import { messageOf } from '../errors.js';
+import type { Spec } from './spec.js';
+import { SkipPipelineError, type Step } from '../runner.js';
+import { callApexRest, fillBodyVariables, fillPathVariables } from '../../salesforce/client.js';
+import type { ValidationReport } from '../../report/index.js';
+import { evaluateResponse, type ResponseEvaluation } from '../../validation/evaluate.js';
+import type { ValidationEvent } from '../../validation/events.js';
+import type { RuntimeConfig } from '../../config/resolve.js';
+import type { EndpointMetrics, SoqlExecution, ValidationError } from '../../report/index.js';
+import type { MetricsCollector, MetricsContext } from '../../sfcli/metrics.js';
+import type { SessionPlan } from '../../sfcli/session.js';
+import type { SessionHolder } from '../../contract/session.js';
+import { hasRequestBodySchema, validateRequestBody } from '../../validator/schema.js';
+import { redactFields, redactValidationActual } from '../../report/sanitize.js';
 
 type RequestCompleteEvent = Extract<ValidationEvent, { type: 'request:complete' }>;
 type ValidationCompleteEvent = Extract<ValidationEvent, { type: 'validation:complete' }>;
@@ -405,7 +405,7 @@ export const checkResponse: Step<
     statusCode: number;
     responseBody: string;
     responseTime: number;
-    specWarnings: import('../report/index.js').ValidationError[];
+    specWarnings: import('../../report/index.js').ValidationError[];
     endpointMetrics?: EndpointMetrics;
     authWarnings: ValidationError[];
   },
@@ -574,8 +574,8 @@ export function applyFailurePolicy(
   if (evaluation.valid || !evaluation.contractFailure) return evaluation;
   const failOn = new Set<string>(config.failOn);
   if (config.validation.warningsAsErrors) failOn.add('warnings');
-  const errors: import('../report/index.js').ValidationError[] = [];
-  const warnings: import('../report/index.js').ValidationError[] = [];
+  const errors: import('../../report/index.js').ValidationError[] = [];
+  const warnings: import('../../report/index.js').ValidationError[] = [];
   for (const error of evaluation.errors) {
     const category = error.category ?? 'schema';
     if (error.rule === 'threshold-warning') {
@@ -650,7 +650,7 @@ export function checkResponseTime(
   responseTimeMs: number,
   warn?: number,
   fail?: number
-): import('../report/index.js').ValidationError | undefined {
+): import('../../report/index.js').ValidationError | undefined {
   if (fail !== undefined && responseTimeMs > fail)
     return {
       field: 'response_time',

@@ -35,8 +35,8 @@ import {
   untestedExitCode,
   type ContractWorkItem,
   type CoverageSummary,
-} from './commands/work-list.js';
-import { summarizeOutcomes } from './commands/outcome-summary.js';
+} from './contract/work-items.js';
+import { summarizeOutcomes } from './validation/outcome-summary.js';
 
 export { ExitCode } from './constants.js';
 

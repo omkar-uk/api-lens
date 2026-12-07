@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkStatus } from '../src/validation/evaluate.js';
 import { redactFields } from '../src/report/sanitize.js';
 import { renderJUnit } from '../src/report/junit.js';
-import { applyFailurePolicy } from '../src/commands/validate-steps.js';
+import { applyFailurePolicy } from '../src/pipeline/steps/validate.js';
 import { ConfigSchema } from '../src/config/schema.js';
 
 describe('new validation and reporting behavior', () => {

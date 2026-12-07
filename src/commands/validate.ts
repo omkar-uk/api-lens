@@ -19,7 +19,7 @@ import {
   collectMetrics,
   prepareMetrics,
   type MetricsRuntime,
-} from './validate-steps.js';
+} from '../pipeline/steps/validate.js';
 import type { RuntimeConfig } from '../config/resolve.js';
 import { ConfigSchema } from '../config/schema.js';
 import { redactFields } from '../report/sanitize.js';

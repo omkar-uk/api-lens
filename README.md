@@ -270,7 +270,8 @@ src/
 ├── cli.ts                    # Entry point, flags and presenter selection
 ├── constants.ts              # Shared constants (ExitCode enum)
 ├── commands/
-│   └── validate.ts           # Pipeline orchestration and event emission
+│   ├── validate.ts           # Validate: pipeline orchestration and event emission
+│   └── generate.ts           # Generate: contract files from OpenAPI specs
 ├── config/
 │   └── yaml-loader.ts        # Safe YAML file loading
 ├── auth/
@@ -287,6 +288,7 @@ src/
 │   └── sanitize.ts           # Secret and control-character redaction
 ├── validation/
 │   ├── events.ts             # Typed lifecycle events and pipeline phases
+│   ├── outcome-summary.ts    # Counts terminal run outcomes for summaries
 │   └── presenter.ts          # Presenter interface and plain presenter
 └── tui/
     ├── index.ts              # Interactive presenter and lifecycle wiring
@@ -310,16 +312,20 @@ test/
 └── helpers/                  # Fake TTY streams and signal targets
 ```
 
-| Module                 | Responsibility                                                       |
-| ---------------------- | -------------------------------------------------------------------- |
-| `cli.ts`               | Parses commands and flags, chooses the presenter, sets the exit code |
-| `commands/validate.ts` | Orchestrates one contract through the unchanged business pipeline    |
-| `auth/jwt.ts`          | Signs the JWT and exchanges it for an access token                   |
-| `salesforce/client.ts` | SOQL, variable substitution and Apex REST HTTP calls                 |
-| `spec/loader.ts`       | Resolves `$ref` links and returns a complete specification           |
-| `validator/schema.ts`  | Route pre-check and AJV-based response validation                    |
-| `validation/*`         | Presentation-neutral lifecycle events and presenter contract         |
-| `tui/*`                | Terminal capability detection, rendering, input and cleanup          |
+| Module                          | Responsibility                                                       |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `cli.ts`                        | Parses commands and flags, chooses the presenter, sets the exit code |
+| `commands/validate.ts`          | Orchestrates one contract through the unchanged business pipeline    |
+| `commands/generate.ts`          | Builds and writes contract files from OpenAPI specifications         |
+| `contract/work-items.ts`        | Expands contracts into the work items a validation run executes      |
+| `pipeline/steps/validate.ts`    | Pipeline steps used only by the validate command                     |
+| `validation/outcome-summary.ts` | Counts terminal outcomes for the CLI summary                         |
+| `auth/jwt.ts`                   | Signs the JWT and exchanges it for an access token                   |
+| `salesforce/client.ts`          | SOQL, variable substitution and Apex REST HTTP calls                 |
+| `spec/loader.ts`                | Resolves `$ref` links and returns a complete specification           |
+| `validator/schema.ts`           | Route pre-check and AJV-based response validation                    |
+| `validation/*`                  | Presentation-neutral lifecycle events and presenter contract         |
+| `tui/*`                         | Terminal capability detection, rendering, input and cleanup          |
 
 ---
 

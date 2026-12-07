@@ -20,8 +20,8 @@ vi.mock('../src/salesforce/client.js', async (importOriginal) => {
 });
 
 import { validateCommand as runValidateCommand } from '../src/commands/validate.js';
-import { buildContractWorkItems, filterContractWorkItems } from '../src/commands/work-list.js';
-import { summarizeOutcomes } from '../src/commands/outcome-summary.js';
+import { buildContractWorkItems, filterContractWorkItems } from '../src/contract/work-items.js';
+import { summarizeOutcomes } from '../src/validation/outcome-summary.js';
 import { ConfigSchema } from '../src/config/schema.js';
 import { loadYaml } from '../src/config/yaml-loader.js';
 import { loadOpenAPISpec } from '../src/spec/loader.js';

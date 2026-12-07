@@ -8,7 +8,7 @@ import {
   filterContractWorkItems,
   untestedExitCode,
   type ContractWorkItem,
-} from '../src/commands/work-list.js';
+} from '../src/contract/work-items.js';
 import { ConfigSchema } from '../src/config/schema.js';
 
 const SPEC = `openapi: 3.0.3
