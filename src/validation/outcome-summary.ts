@@ -1,11 +1,11 @@
 /**
- * commands/outcome-summary.ts
+ * validation/outcome-summary.ts
  *
  * Counts the terminal outcomes of a run. Shared by the CLI summary and tests so
  * the numbers that users see cannot drift from the reported outcomes.
  */
 
-import type { RunOutcome } from '../validation/events.js';
+import type { RunOutcome } from './events.js';
 
 export interface OutcomeSummary {
   total: number;

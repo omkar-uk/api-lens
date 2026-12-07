@@ -46,6 +46,8 @@ export interface TuiPresenterOptions {
   animation?: boolean;
   inspect?: boolean;
   verbose?: boolean;
+  /** Show the application header. Defaults to true; later work items omit it. */
+  header?: boolean;
   signalTarget?: SignalTarget;
   onTerminate?: (signal: 'SIGINT' | 'SIGTERM') => void;
 }
@@ -284,8 +286,10 @@ export class TuiPresenter implements ValidationPresenter {
     const showContract = height >= 16;
     const showProgress = includeProgress && height >= 18;
 
-    lines.push(...renderHeader(this.state, context));
-    lines.push('');
+    if (this.options.header !== false) {
+      lines.push(...renderHeader(this.state, context));
+      lines.push('');
+    }
 
     if (showContract) {
       lines.push(...renderContractInfo(this.state, context));

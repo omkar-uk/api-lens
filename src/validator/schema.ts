@@ -30,6 +30,7 @@ const addFormatsModule = _require('ajv-formats') as { default: (ajv: AjvInstance
 
 interface AjvInstance {
   compile(schema: Record<string, unknown>): ValidateFunction;
+  removeSchema(schema: Record<string, unknown>): unknown;
 }
 
 interface ValidateFunction {
@@ -44,6 +45,9 @@ interface ValidateFunction {
 const ajv: AjvInstance = new AjvModule.default({
   strict: false, // OpenAPI 3.0 keywords (nullable, etc.) would otherwise cause errors
   allErrors: true, // Collect all errors, not just the first
+  // Ajv otherwise console.warn()s about unknown formats while the TUI owns the
+  // screen, which shifts the live region and leaves duplicate frames behind.
+  logger: false,
 });
 addFormatsModule.default(ajv);
 
@@ -239,6 +243,9 @@ export function validateResponse(
   // Validate with AJV
   const validate = ajv.compile(schema);
   const isValid = validate(parsedBody) as boolean;
+  // Ajv caches every compiled schema object forever; each call builds a fresh
+  // one, so evict it. `validate.errors` stays readable after eviction.
+  ajv.removeSchema(schema);
 
   if (isValid) {
     return { valid: true };
@@ -277,8 +284,11 @@ export function validateRequestBody(
   const schema = request?.content?.['application/json']?.schema as
     Record<string, unknown> | undefined;
   if (!schema) return [];
-  const validate = ajv.compile(normaliseOpenApiSchema(schema));
-  if (validate(body)) return [];
+  const normalised = normaliseOpenApiSchema(schema);
+  const validate = ajv.compile(normalised);
+  const bodyIsValid = validate(body);
+  ajv.removeSchema(normalised);
+  if (bodyIsValid) return [];
   return (validate.errors ?? []).map((err) => {
     const expected = extractExpected(err);
     const actual = extractActual(err, body);

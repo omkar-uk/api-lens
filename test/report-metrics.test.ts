@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigSchema } from '../src/config/schema.js';
-import { checkResponse } from '../src/commands/validate-steps.js';
+import { checkResponse } from '../src/pipeline/steps/validate.js';
 import type { Spec } from '../src/pipeline/steps/spec.js';
 import {
   checkMetricThresholds,
   metricsWarnings,
   applyFailurePolicy,
-} from '../src/commands/validate-steps.js';
+} from '../src/pipeline/steps/validate.js';
 import { renderJUnit } from '../src/report/junit.js';
 import { renderMarkdown } from '../src/report/markdown.js';
 import { printReport, type ValidationReport } from '../src/report/index.js';

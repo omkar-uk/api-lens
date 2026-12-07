@@ -61,14 +61,22 @@ export const parseContract: Step<
     /** Already parsed by `ContractSchema`; supplied by `provideContract`. */
     contract?: Contract;
     config?: ContractSafetyConfig;
+    resolved?: ResolvedContract;
   },
   { contract: Contract }
 > = {
   phase: 'contract-validation',
   detail: () => ['Checking required fields and method'],
-  run: ({ rawContract, contract: provided, config }) => {
+  run: ({ rawContract, contract: provided, config, contractFile, resolved }) => {
     const contract = provided ?? parseRawContract(rawContract);
-    assertContractSafety(contract, config);
+    try {
+      assertContractSafety(contract, config);
+    } catch (error) {
+      // Salesforce rows have no file: name the test case so the refusal is attributable.
+      if (resolved?.origin.kind === 'salesforce' && error instanceof Error)
+        throw new Error(`Test case ${contractFile}: ${error.message}`, { cause: error });
+      throw error;
+    }
     return { contract };
   },
   success: () => ['Configuration valid'],

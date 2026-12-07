@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigSchema } from '../src/config/schema.js';
 import type { ValidationPhase } from '../src/config/types.js';
-import { collectMetrics, prepareMetrics } from '../src/commands/validate-steps.js';
+import { collectMetrics, prepareMetrics } from '../src/pipeline/steps/validate.js';
 import type { ValidationEvent } from '../src/validation/events.js';
 import { Pipeline } from '../src/pipeline/runner.js';
 import type { Step } from '../src/pipeline/runner.js';

@@ -23,7 +23,7 @@ metrics:
   sfCli:
     command: sf # Salesforce CLI executable name or absolute path.
     session: bridge # "bridge": hand api-lens's token to the CLI in a temp dir; "target-org": use your own authorised org.
-    targetOrg: null # Alias or username of the CLI org; required when session is "target-org" or org.auth is "sf-cli".
+    targetOrg: swagger.validation@unthinkable.co.dev # Alias or username of the CLI org; required when session is "target-org" or org.auth is "sf-cli".
     allowUserMismatch: false # true: continue (with a warning) if the CLI user differs from the JWT user.
   thresholds: # Optional limits on collected metrics; warn must be <= fail, both are positive integers.
     cpuTimeMs: {} # CPU time in ms, for example { warn: 5000, fail: 9000 }.
@@ -32,7 +32,7 @@ metrics:
 
 # --- Where contract files are found ---
 contracts:
-  source: files # Where contracts come from: files, generate or salesforce, or a list like [files, salesforce]; generate and salesforce are not implemented yet.
+  source: files # Where contracts come from: files, generate or salesforce, or a list like [files, salesforce]; salesforce is not implemented yet.
   # root: . # Directory the include/exclude globs are resolved from.
   include: ['src/**/*.contract.yaml'] # Glob patterns of contract files to run when no paths are given on the command line.
   # exclude: [] # Glob patterns to skip, for example ['**/draft/**'].
@@ -40,7 +40,7 @@ contracts:
 # --- How runs are executed ---
 run:
   failFast: false # true: stop after the first failing contract.
-  # concurrency: 1 # Number of contracts run in parallel (minimum 1).
+  concurrency: 3 # Number of contracts run in parallel (minimum 1).
   retries: 1 # Retry attempts for network errors (0-5); the endpoint request is retried only for GET.
   # repeat: 1 # Run every contract this many times (minimum 1), useful for timing checks.
 
@@ -51,6 +51,7 @@ validation:
   checkRequestBody: true # Validate the request body against the spec before sending it.
   circularRefs: warn # How to treat circular $ref in the spec: "warn" or "error".
   # warningsAsErrors: false # true: any warning makes the run fail.
+  # failOnUntested: false # true: exit 1 when a generated source leaves spec operations without a contract.
 
 # --- Response-time limits ---
 thresholds:
@@ -99,19 +100,43 @@ profiles:
   #   validation: { warningsAsErrors: true, circularRefs: error } # Treat warnings and circular refs as failures.
   #   failOn: [schema, status, threshold, warnings]
 
-# --- Contract generation from an OpenAPI spec (used when contracts.source includes "generate"; not implemented yet) ---
-# generate:
-#   spec: src/salesforce/contacts/contacts.v1.api.yaml # OpenAPI file or list of files to generate contracts from; required when source includes generate.
-#   outDir: contracts/generated # Directory generated contract files are written to.
-#   overwrite: false # true: replace existing generated files.
-#   methods: [GET] # HTTP methods to generate for; POST/PUT/DELETE also need safety.allowWriteMethods: true.
-#   include: ['/services/apexrest/**'] # Spec paths to include (globs).
-#   exclude: [] # Spec paths to skip (globs).
-#   fixtureDefaults: # SOQL fixtures by path-parameter / placeholder name; each needs a single SELECT (and LIMIT when fixtures.requireLimit is true).
-#     contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
-#   bodyFrom: example # Request body source: "example" (spec examples), "schema" (built from required properties) or "none".
-#   bodyBindings: {} # Body property name -> fixture name, for example { id: contactId }.
-#   onMissing: skip # When a fixture or body value is missing: "skip" the operation or "error".
+# --- Contract generation from OpenAPI specs (used by `api-lens generate` and when contracts.source includes "generate") ---
+generate:
+  specs: [src/salesforce] # OpenAPI files, directories (searched recursively for .yaml/.yml/.json specs) or globs, for example [specs/, 'api/**/*.api.yaml']; required when source includes generate.
+  outDir: contracts/generated # Directory generated contract files are written to.
+  overwrite: false # true: replace existing generated files.
+  methods: [GET, PUT] # HTTP methods to generate for; POST/PUT/DELETE also need safety.allowWriteMethods: true.
+  include: ['/services/apexrest/**'] # Endpoint paths to include, across all specs (globs).
+  exclude: [] # Endpoint paths to skip (globs).
+  fixtureDefaults: # SOQL fixtures shared by all specs, keyed by path-parameter / placeholder name; each needs a single SELECT (and LIMIT when fixtures.requireLimit is true).
+    contactId: { soql: 'SELECT Id FROM Contact ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+    accountId: { soql: 'SELECT Id FROM Account ORDER BY CreatedDate DESC LIMIT 1', field: Id }
+  bodyFrom: example # Request body source: "example" (spec examples), "schema" (built from required properties) or "none".
+  bodyBindings: {} # Body property name -> fixture name, applied to every spec, for example { contactId: contactId }.
+  onMissing: skip # When a fixture or body value is missing: "skip" the operation or "error".
+
+# --- Salesforce-hosted test cases (used when contracts.source includes "salesforce"; not implemented yet) ---
+# testCases:
+#   provider: custom-metadata # Where the rows live: "custom-metadata", "custom-setting" or "soql" (your own query).
+#   object: ApiLens_TestCase__mdt # Custom metadata type (__mdt) or custom setting (__c) API name; ignored for provider "soql".
+#   query: null # Full single-SELECT query; required for provider "soql", not allowed otherwise.
+#   where: 'Active__c = true' # SOQL WHERE fragment (without the word WHERE) that selects the rows to run; null for none.
+#   orderBy: DeveloperName # SOQL ORDER BY fragment (without the words ORDER BY); null for none.
+#   limit: 500 # Maximum rows to read (1-5000).
+#   fields: # Contract property -> column API name (or Relationship.Field path) on the object.
+#     id: DeveloperName # Unique name of the test case.
+#     active: Active__c # Checkbox that switches the case on or off.
+#     spec: Spec__c # Path of the OpenAPI spec file.
+#     endpoint: Endpoint__c # Apex REST path, for example /services/apexrest/contacts.
+#     method: Method__c # HTTP method.
+#     expectedStatus: ExpectedStatus__c # Expected HTTP status.
+#     body: Body__c # JSON request body.
+#     fixtures: Fixtures__c # JSON map of SOQL fixtures.
+#     tags: Tags__c # Comma separated tags for --tag filtering.
+#     responseTimeWarnMs: ResponseWarnMs__c # Response-time warning threshold in ms.
+#   onInvalidRow: error # A row that is not a valid contract: "error", "warn" or "skip".
+#   onEmpty: error # No rows returned: "error" or "warn".
+#   saveTo: null # Directory to also save the rows as contract files; null to keep them in memory.
 
 # --- Reserved for later features: accepted but ignored today ---
 # diff: {}

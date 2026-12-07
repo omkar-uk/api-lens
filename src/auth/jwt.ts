@@ -47,7 +47,7 @@ interface AuthOptions {
 const AuthCredentialsSchema = z.object({
   accessToken: z.string(), // Bearer token for API calls
   instanceUrl: z.string(), // Base URL like https://myorg--test.my.salesforce.com
-  tokenType: z.string(), // Usually "Bearer"
+  tokenType: z.string().default('Bearer'), // Usually "Bearer"; token responses may omit it
   expiresIn: z.number().default(3600), // Seconds until token expires (typically 3600)
 });
 
@@ -243,11 +243,24 @@ export async function getAuthCredentials(
  * @returns Parsed AuthOptions ready to pass to getAuthCredentials
  * @throws {Error} If required env vars are missing — clear error message
  */
+/**
+ * CI secret stores often flatten a PEM onto one line with literal `\n`
+ * sequences (and sometimes wrap it in quotes). Restore real line breaks.
+ */
+export function normalisePrivateKey(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  let key = value.trim();
+  if (key.length >= 2 && /^(["']).*\1$/s.test(key)) key = key.slice(1, -1);
+  return key.includes('-----BEGIN')
+    ? key.replace(/(?:\\r)?\\n/g, '\n').replace(/\r\n/g, '\n')
+    : key;
+}
+
 export function loadAuthOptionsFromEnv(loginUrl = 'https://test.salesforce.com'): AuthOptions {
   // Required: these MUST be set
   const consumerKey = process.env.SF_CONSUMER_KEY;
   const username = process.env.SF_USERNAME;
-  const privateKey = process.env.SF_PRIVATE_KEY;
+  const privateKey = normalisePrivateKey(process.env.SF_PRIVATE_KEY);
 
   if (!consumerKey) throw new Error('Missing required env var: SF_CONSUMER_KEY');
   if (!username) throw new Error('Missing required env var: SF_USERNAME');

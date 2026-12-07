@@ -20,7 +20,7 @@ import {
 } from '../src/contract/csv.js';
 import { expandContract } from '../src/contract/expand.js';
 import { ContractSchema } from '../src/contract/schema.js';
-import { buildContractWorkItems } from '../src/commands/work-list.js';
+import { buildContractWorkItems } from '../src/contract/work-items.js';
 
 describe('parseCsv (RFC 4180)', () => {
   it('parses quotes, escaped quotes, CRLF/LF, embedded newlines, and UTF-8 BOM', () => {

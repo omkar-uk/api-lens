@@ -5,10 +5,15 @@ import { join } from 'node:path';
 import type { RuntimeConfig } from '../config/resolve.js';
 import { SFDX_ACCESS_TOKEN_ENV, SfCliError, type SfRunner, sfInstallHint } from './runner.js';
 
+// Module provides Salesforce CLI session management for the api-lens tool.
+// Handles authentication, org info parsing, session plan resolution, and bridge session creation.
+
 // CLI 2.136.8 introduced the supported `org auth show-access-token` command;
 // later versions permanently redact credentials from `org display` output.
 export const MINIMUM_SF_VERSION = '2.136.8';
 
+// Organization information returned by Salesforce CLI or OAuth.
+// Contains credentials, org identity, and sandbox status.
 export interface SfOrgInfo {
   accessToken?: string;
   instanceUrl: string;
@@ -18,6 +23,7 @@ export interface SfOrgInfo {
   isSandbox?: boolean;
 }
 
+// Error thrown when the active Salesforce session expires (HTTP 401).
 export class SalesforceSessionExpiredError extends Error {
   constructor() {
     super('Salesforce rejected the active session with HTTP 401.');
@@ -25,11 +31,14 @@ export class SalesforceSessionExpiredError extends Error {
   }
 }
 
+// Preflight check result containing CLI version and optional org info.
 export interface SfPreflight {
   version: string;
   org?: SfOrgInfo;
 }
 
+// Session plan defines the authentication flow and org configuration.
+// jwt: JWT-based authentication; sf-cli: Salesforce CLI-based authentication.
 export type SessionPlan =
   | {
       auth: 'jwt';
@@ -47,17 +56,23 @@ export type SessionPlan =
       refresh?: () => Promise<SfOrgInfo>;
     };
 
+// Bridge session running a Salesforce CLI process in a temp directory.
+// Provides target org, environment variables (including access token), and cleanup.
 export interface BridgeSfSession {
   targetOrg: string;
   env: Record<string, string>;
   cleanup(): Promise<void>;
 }
 
+// Validates that the Salesforce CLI is usable and meets the minimum version requirement.
+// Checks CLI version, ensures target org is configured, and runs `org display` to verify auth.
+// Returns preflight data with version and org info, or undefined if not using sf-cli auth.
 export async function assertSfCliUsable(
   config: RuntimeConfig,
   sf: SfRunner
 ): Promise<SfPreflight | undefined> {
   if (!config.metrics.enabled && config.org.auth !== 'sf-cli') return undefined;
+
   let versionResult;
   try {
     versionResult = await sf.run(['--version'], { timeoutMs: config.org.timeoutMs });
@@ -66,6 +81,7 @@ export async function assertSfCliUsable(
       throw new SfCliError(`Salesforce CLI is not installed. ${sfInstallHint()}`);
     throw error;
   }
+
   const version = typeof versionResult.result === 'string' ? versionResult.result : '';
   const match = /(?:^|\/)\s*(\d+)\.(\d+)\.(\d+)/m.exec(version);
   if (!match)
@@ -84,6 +100,7 @@ export async function assertSfCliUsable(
   const args = ['org', 'display', '--target-org', targetOrg];
   if (config.org.auth === 'sf-cli') args.push('--verbose');
   args.push('--json');
+
   let result;
   try {
     result = await sf.run(args, { timeoutMs: config.org.timeoutMs });
@@ -116,6 +133,9 @@ export async function assertSfCliUsable(
   return { version: `${match[1]}.${match[2]}.${match[3]}`, org };
 }
 
+// Resolves the session plan based on the configured authentication method.
+// For sf-cli: validates target org and returns a plan with refresh capability.
+// For jwt: returns a plan referencing the preflight org info if available.
 export async function resolveSessionPlan(
   config: RuntimeConfig,
   sf: SfRunner,
@@ -155,6 +175,8 @@ export async function resolveSessionPlan(
   };
 }
 
+// Reads the access token for a target org using `sf org auth show-access-token`.
+// Extracts the token from the JSON result; throws if not found.
 async function readAccessToken(
   sf: SfRunner,
   targetOrg: string,
@@ -172,6 +194,9 @@ async function readAccessToken(
   throw new SfCliError('Salesforce CLI did not provide an access token for the selected org.');
 }
 
+// Parses org info from Salesforce CLI JSON output into SfOrgInfo.
+// Extracts instance URL, username, org ID, access token, user ID, and sandbox status.
+// The `includeAccessToken` flag controls whether the access token is included in the result.
 export function parseOrgInfo(value: unknown, includeAccessToken = false): SfOrgInfo {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new SfCliError('Salesforce CLI returned incomplete org information.');
@@ -194,11 +219,15 @@ export function parseOrgInfo(value: unknown, includeAccessToken = false): SfOrgI
   };
 }
 
+// Helper that returns the first string value for any of the given keys in a record.
+// Used org info parsing to handle both `instanceUrl` and `instanceURL`, etc.
 function firstString(record: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) if (typeof record[key] === 'string') return record[key] as string;
   return undefined;
 }
 
+// Compares two version number arrays lexicographically.
+// Returns negative, zero, or positive based on whether left < left, equal, or > right.
 function compareVersions(left: number[], right: number[]): number {
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
@@ -207,6 +236,8 @@ function compareVersions(left: number[], right: number[]): number {
   return 0;
 }
 
+// Fetches user info from Salesforce OAuth userinfo endpoint.
+// Returns the username, org ID, and user ID. Throws SalesforceSessionExpiredError on 401.
 export async function getUserInfo(
   instanceUrl: string,
   accessToken: string,
@@ -233,6 +264,8 @@ export async function getUserInfo(
   return { username, orgId, userId };
 }
 
+// Retrieves the Salesforce server timestamp from the Date header of the userinfo response.
+// Used for synchronizing local time with the org's server time.
 export async function getSalesforceServerTime(
   instanceUrl: string,
   accessToken: string,
@@ -249,6 +282,9 @@ export async function getSalesforceServerTime(
   return timestamp;
 }
 
+// Validates that the resolved org is a sandbox (or allows production orgs).
+// Throws if the org is not a sandbox and allowProduction is false.
+// Checks org sandbox status via a SOQL query and validates against CLI details.
 export async function assertResolvedOrgIsSandbox(
   instanceUrl: string,
   accessToken: string,
@@ -287,6 +323,9 @@ export async function assertResolvedOrgIsSandbox(
   return isSandbox;
 }
 
+// Creates a bridge Salesforce session running sf CLI in a temporary directory.
+// Sets up env vars including the data dir and access token, handles signal cleanup on interrupt/termination.
+// Returns a BridgeSfSession with target org, env, and async cleanup method.
 export async function createBridgeSfSession(
   sf: SfRunner,
   accessToken: string,

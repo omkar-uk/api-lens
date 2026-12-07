@@ -39,9 +39,15 @@ export class LiveRegion {
     for (const line of next) {
       output += `${CLEAR_LINE}${line}\n`;
     }
-    for (let index = next.length; index < this.renderedLines.length; index += 1) {
+    // Blank any leftover lines from a taller previous frame, then move back up
+    // so the cursor sits directly below the new frame. Without this the cursor
+    // ends up (old height - new height) rows too low and the next redraw's
+    // cursor-up falls short, leaving a copy of the top of the frame behind.
+    const leftover = this.renderedLines.length - next.length;
+    for (let index = 0; index < leftover; index += 1) {
       output += `${CLEAR_LINE}\n`;
     }
+    output += CURSOR_UP(Math.max(0, leftover));
 
     this.writer.write(output);
     this.renderedLines = next;
