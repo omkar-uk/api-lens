@@ -329,13 +329,22 @@
               },
               "object": { "type": "string", "minLength": 1 },
               "query": {
-                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "null" }
+                ]
               },
               "where": {
-                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "null" }
+                ]
               },
               "orderBy": {
-                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "null" }
+                ]
               },
               "limit": { "type": "integer", "minimum": 1, "maximum": 5000 },
               "fields": {
@@ -346,8 +355,13 @@
                     "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
                   },
                   "active": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                      },
+                      { "type": "null" }
+                    ]
                   },
                   "spec": {
                     "type": "string",
@@ -390,7 +404,10 @@
               },
               "onEmpty": { "type": "string", "enum": ["error", "warn"] },
               "saveTo": {
-                "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                "anyOf": [
+                  { "type": "string", "minLength": 1 },
+                  { "type": "null" }
+                ]
               }
             },
             "additionalProperties": false
@@ -546,7 +563,10 @@
                   },
                   "targetOrg": {
                     "default": null,
-                    "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                    "anyOf": [
+                      { "type": "string", "minLength": 1 },
+                      { "type": "null" }
+                    ]
                   },
                   "allowUserMismatch": { "default": false, "type": "boolean" }
                 },
@@ -657,7 +677,10 @@
             },
             "targetOrg": {
               "default": null,
-              "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+              "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "null" }
+              ]
             },
             "allowUserMismatch": { "default": false, "type": "boolean" }
           },
@@ -839,8 +862,13 @@
             },
             "active": {
               "default": "Active__c",
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                },
+                { "type": "null" }
+              ]
             },
             "spec": {
               "default": "Spec__c",
