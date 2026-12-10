@@ -132,7 +132,7 @@ export async function generateContracts(options: GenerateOptions): Promise<Gener
     throw new Error(
       'No OpenAPI specification configured. Pass --spec <path> or set generate.specs.'
     );
-  
+
   // Entries given with --spec are relative to cwd; entries from the config file to its folder.
   const specBase = specFlags !== undefined ? cwd : base;
   const { files: specs, skipped } = await discoverSpecFiles(config.generate.specs, specBase);

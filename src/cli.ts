@@ -6,6 +6,7 @@ import { ExitCode } from './constants.js';
 import { resolveUiMode } from './tui/terminal.js';
 import { TuiPresenter } from './tui/index.js';
 import 'dotenv/config';
+
 import { resolveConfig } from './config/config-loader.js';
 import { loadYaml } from './config/yaml-loader.js';
 import { parseSourceList } from './config/env.js';
@@ -46,6 +47,7 @@ const SOURCE_HELP =
   'Contract source: files, generate or salesforce (repeatable or comma separated)';
 
 const configCommand = program.command('config').description('Inspect and validate configuration.');
+
 configCommand
   .command('show')
   .option('--json')
@@ -79,6 +81,7 @@ configCommand
       process.exitCode = ExitCode.TOOL_ERROR;
     }
   });
+
 configCommand
   .command('validate')
   .argument('[path]')
@@ -177,6 +180,7 @@ Exit codes:
   1  Response failed OpenAPI schema validation
   2  Tool error (invalid config, auth failure, missing test data, network error, or required metrics unavailable)`
   )
+
   .action(async (contractFiles: string[], options, command) => {
     try {
       const config = await resolveConfig({
@@ -205,6 +209,7 @@ Exit codes:
         },
         env: process.env,
       });
+
       const settings: RuntimeConfig = config;
       const output = settings.output;
       const explicitJson = command.getOptionValueSource('json') === 'cli' && options.json === true;
@@ -238,6 +243,7 @@ Exit codes:
         })();
         return holderPromise;
       };
+
       const logLine = (line: string): void =>
         machineStdout ? console.error(line) : console.log(line);
       const files =
