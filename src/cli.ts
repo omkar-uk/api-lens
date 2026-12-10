@@ -243,7 +243,7 @@ Exit codes:
         })();
         return holderPromise;
       };
-     
+
       const logLine = (line: string): void =>
         machineStdout ? console.error(line) : console.log(line);
       const files =

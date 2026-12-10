@@ -67,7 +67,7 @@ export async function discoverSpecFiles(
         absolute: true,
         onlyFiles: true,
       });
-      
+
       if (found.length === 0)
         throw new SpecDiscoveryError(`generate.specs: no .yaml/.yml/.json files in "${entry}".`);
       for (const file of found) candidates.add(resolve(file));
@@ -104,7 +104,7 @@ export async function discoverSpecFiles(
       skipped.push({ file, reason: problem });
     }
   }
-  
+
   if (files.length === 0)
     throw new SpecDiscoveryError('generate.specs: no OpenAPI specification files were found.');
   return { files, skipped };
